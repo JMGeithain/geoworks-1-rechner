@@ -1,0 +1,66 @@
+# Rechner Hilfe -> echtes Hilfefenster (tools/gen_helptext.py).
+# Zeilen: "H " Ueberschrift, "T " Text, "B " Aufzaehlung, "C " Fortsetzung
+# einer Aufzaehlung, "S " hervorgehobene Zeile, leere Zeile = Absatzende.
+S Zum Blättern in dieser Hilfe…
+B Die Bildlaufleiste rechts benutzen oder die Knöpfe Seite hoch und Seite runter unten im Fenster.
+
+H ÜBERSICHT
+T Der Rechner sieht aus und rechnet wie der Rechner des iPhone. Es gibt
+T drei Ansichten, die im Menü Ansicht gewählt werden:
+B Standard: die vier Grundrechenarten, Prozent und Vorzeichen. Links
+C steht der Verlauf der letzten Ergebnisse.
+B Wissenschaftlich: zusätzlich Klammern, Speicher, Potenzen, Wurzeln,
+C Logarithmen, Winkel- und Hyperbelfunktionen, Fakultät, π, e und
+C Zufallszahlen.
+B Umrechnen: Einheiten von Länge, Fläche, Volumen, Gewicht, Temperatur,
+C Tempo, Zeit, Daten, Energie, Druck und Winkel umrechnen.
+
+H RECHNEN
+B Zahlen mit den Zifferntasten eingeben, das Komma mit der Kommataste.
+B Punkt- vor Strichrechnung wird beachtet: 2 + 3 x 4 = 14.
+B Wird nach einem Rechenzeichen gleich ein anderes gedrückt, ersetzt es
+C das vorige. Das wartende Rechenzeichen ist weiß hinterlegt.
+B Mehrmals = drücken wiederholt die letzte Rechnung (2 + 3 = = ergibt 8).
+B % teilt durch 100. Nach + oder - rechnet % vom ersten Wert:
+C 200 + 10 % ergibt 220.
+B AC löscht alles. Während der Eingabe heißt die Taste C und löscht nur
+C die laufende Zahl.
+B Ergebnisse werden mit bis zu 9 Stellen (Standard) bzw. 14 Stellen
+C (Wissenschaftlich) gezeigt, sehr große und kleine Zahlen als 1,5e20.
+B Ungültige Rechnungen (Teilen durch 0, Wurzel aus negativen Zahlen
+C usw.) zeigen Fehler. AC oder eine Ziffer beginnt neu.
+
+H WISSENSCHAFTLICH
+B ( ) Klammern. mc, m+, m-, mr: Speicher löschen, addieren, abziehen,
+C abrufen. Ein M in der Anzeige zeigt einen belegten Speicher.
+B 2nd schaltet die zweite Belegung um: y hoch x, 2 hoch x, log y, log 2 und die
+C Umkehrfunktionen arcsin, arccos, arctan sowie die Area-Funktionen zu sinh, cosh, tanh.
+B x hoch y: Potenz (2 x hoch y 10 = 1024). y-te Wurzel: 27 Wurzel 3 = 3.
+B log y: Logarithmus zur Basis y (8 log y 2 = 3).
+B x! ist die Fakultät; für Zahlen mit Komma gilt die Gammafunktion.
+B EE gibt einen Zehnerexponenten ein (6,02 EE 23).
+B Rad/Grad schaltet zwischen Bogenmaß und Grad um. Steht Rad in der
+C Anzeige, wird im Bogenmaß gerechnet.
+
+H UMRECHNEN
+B Mit den Pfeilen < und > die Kategorie, die Ausgangs- und die
+C Zieleinheit wählen.
+B Die eingegebene Zahl erscheint oben, das Ergebnis orange darunter.
+B Tauschen vertauscht die Einheiten und übernimmt das Ergebnis.
+
+H TASTATUR
+B 0 bis 9, Komma oder Punkt, + - * / sowie Enter oder = arbeiten wie die
+C Tasten. Der Ziffernblock funktioniert ebenfalls.
+B Esc oder Entf: AC. Rücktaste: letzte Ziffer löschen.
+B ^ Potenz, ! Fakultät, % Prozent, ( ) Klammern, e EE, n ±, p π,
+C s sin, c cos, t tan, l ln, g log, w Wurzel, q x hoch 2, r 1/x, z Zufall.
+
+H BEARBEITEN UND FARBEN
+B Bearbeiten > Kopieren legt die Anzeige in die Zwischenablage.
+B Ansicht > 16 Farben benutzt die GeoWorks-Grundfarben (Orange wird
+C braun). Ansicht > Echtfarben zeichnet mit den iPhone-Farben, wenn der
+C Bildschirmtreiber mehr Farben kann.
+
+H HINWEIS
+T Der Rechner hat ein eigenes Rechenwerk mit 64-Bit-Mantisse und braucht
+T keinen Rechen-Koprozessor. Er rechnet auf etwa 18 Stellen genau.

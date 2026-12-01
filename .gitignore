@@ -1,0 +1,5 @@
+out/
+test/*.bin
+test/*.map
+test/*.lst
+test/__pycache__/

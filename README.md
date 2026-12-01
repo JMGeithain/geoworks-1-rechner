@@ -1,0 +1,106 @@
+# Rechner für GeoWorks 1
+
+Taschenrechner für GeoWorks / Ensemble 1.2 (Kernel 622.3, UI 693.0) nach dem
+Vorbild des iPhone-Rechners: runde Tasten, große Anzeige, orange Rechenzeichen.
+Native 8086-Anwendung für das Ensemble-1.2-Profil des
+[PC/GEOS 1 SDK](https://github.com/dnesbitt142/pcgeos-1-sdk-v2), aufgebaut wie
+die Zeichensatz Tabelle (eigenes VisContent-Objekt, echte Menüs, echtes
+Hilfefenster wie in GeoZeit).
+
+![Standard](bilder/01-standard-16farben.png)
+![Wissenschaftlich](bilder/02-wissenschaftlich-echtfarben.png)
+![Umrechnen](bilder/03-umrechnen-echtfarben.png)
+
+*Die Bilder stammen aus dem Emulator-Test (Zeichenaufrufe nachgezeichnet mit
+einer Ersatzschrift), nicht aus GeoWorks.*
+
+## Installation
+
+1. GeoWorks sauber beenden.
+2. [`release/RECHNER.GEO`](release/RECHNER.GEO) nach `GEOWORKS/WORLD` kopieren.
+3. GeoWorks starten und im GeoManager **Rechner** öffnen.
+
+Token `RECH`, Geode-Name `rechner`.
+
+## Ansichten (Menü Ansicht)
+
+- **Standard:** AC/C, ±, %, ÷, ×, −, +, =, Komma. Links der **Verlauf** der
+  letzten sieben Ergebnisse; ein Klick holt ein Ergebnis zurück.
+- **Wissenschaftlich:** zehn Spalten wie das iPhone im Querformat:
+  `( ) mc m+ m- mr`, `2nd x² x³ xʸ eˣ 10ˣ`, `1/x ²√x ³√x ʸ√x ln log₁₀`,
+  `x! sin cos tan e EE`, `Rad sinh cosh tanh π Rand`.
+  **2nd** schaltet auf `yˣ 2ˣ log_y log₂` und die Umkehrfunktionen
+  `sin⁻¹ cos⁻¹ tan⁻¹ sinh⁻¹ cosh⁻¹ tanh⁻¹`. **Rad/Grad** wechselt das
+  Winkelmaß; „Rad“ in der Anzeige heißt Bogenmaß. „M“ zeigt einen belegten
+  Speicher.
+- **Umrechnen:** Standard-Tastenfeld rechts, links Kategorie, Ausgangs- und
+  Zieleinheit (je mit `<` `>`), das Ergebnis orange, **Tauschen** vertauscht.
+  Kategorien: Länge, Fläche, Volumen, Gewicht, Temperatur, Tempo, Zeit,
+  Daten, Energie, Druck, Winkel (73 Einheiten).
+- **16 Farben / Echtfarben (RGB):** Voreingestellt sind die GeoWorks-
+  Grundfarben (Orange wird dort braun). „Echtfarben“ setzt die Farben als RGB
+  (`AH = 80h`) für Treiber mit mehr Farben.
+
+## Rechnen
+
+- Punkt vor Strich, Klammern, Potenzen rechtsassoziativ (2^3^2 = 512).
+- Ein zweites Rechenzeichen ersetzt das erste; das wartende ist weiß hinterlegt.
+- Wiederholtes = wiederholt die letzte Rechnung; `2 + =` ergibt 4.
+- `%`: nach + oder − Prozent vom ersten Wert (200 + 10 % = 220), sonst /100.
+- Anzeige mit 9 Stellen (Standard/Umrechnen) bzw. 14 Stellen
+  (Wissenschaftlich), deutsche Schreibweise `1.234.567,89`, sehr große und
+  kleine Zahlen als `6,02e23`. Die Schrift wird bei langen Zahlen kleiner.
+- Fehler (Teilen durch 0, tan 90°, ln 0 …) zeigen **Fehler**.
+- Bearbeiten ▸ Kopieren legt die Anzeige in die Zwischenablage
+  (`g1clip.inc` aus GeoZeit / Zeichensatz Tabelle).
+
+## Tastatur
+
+`0`–`9`, `,` oder `.`, `+ - * /` (auch `x`, `:`), Enter oder `=`, Esc oder
+Entf = AC, Rücktaste = letzte Ziffer, Ziffernblock. Außerdem `^` xʸ, `!` x!,
+`%`, `( )`, `e` EE, `n` ±, `p` π, `s c t` sin cos tan, `l` ln, `g` log,
+`w` √, `q` x², `r` 1/x, `z` Zufall. Tasten-Loslassen wird ignoriert.
+
+## Rechenwerk
+
+`app/fmath.inc` ist ein eigenes Gleitkomma-Rechenwerk in reinem 8086-Code
+(kein Koprozessor nötig): 64-Bit-Mantisse, 16-Bit-Exponent (bis etwa 10^±4800).
+Grundrechenarten mit Rundung, Wurzel (Newton), eˣ und ln (Reihen mit
+Bereichsreduktion), sin/cos/tan (Reduktion mit geteiltem π/2 bzw. exakt in
+Grad), atan/asin/acos, Hyperbel- und Areafunktionen (mit log1p), Potenzen
+(ganzzahlig durch Quadrieren, sonst über exp/ln), Wurzeln aus negativen Zahlen
+bei ungeraden Exponenten, Fakultät exakt bzw. Gammafunktion (Stirling mit
+Spiegelung) und eine xorshift-Zufallszahl. `app/fmt.inc` wandelt Zahlen in
+deutschen Text und zurück.
+
+Konstanten, Einheitenfaktoren, Tastenlage, Schriftbreiten (URW Sans =
+Helvetica-Maße) und die runden Tastenformen erzeugt `tools/gen_consts.py`
+(benötigt `mpmath`, für die Schriftbreiten `matplotlib`).
+
+## Geprüft
+
+Im 8086-Emulator (Unicorn) mit dem echten Code, Kernelaufrufe als Attrappe:
+
+- `test/test_math.py`: 150 Zufallsfälle je Funktion gegen mpmath; größter
+  relativer Fehler etwa 3·10⁻¹⁹ (Grundrechenarten 5·10⁻²⁰), pow 6·10⁻¹⁸.
+- `test/test_fmt.py`: 800 Formatierungen gegen eine Python-Referenz, 0 Fehler.
+- `test/test_app.py`: 55 Tastenfolgen (Vorrang, Klammern, =, %, EE, 2nd …).
+- `test/fuzz.py`: zufällige Tasten, Mausklicks, Menübefehle und
+  Tastaturzeichen in allen Ansichten, mit Stapel- und Registerprüfung.
+
+**Noch nicht in GeoWorks 1.28 geprüft** (`native_runtime_tested: false`):
+Lage der Schrift in den Tasten, Echtfarben-Modus, Tastencodes des
+Ziffernblocks.
+
+## Bauen
+
+```sh
+SDK=/pfad/zu/pcgeos-1-sdk-v2 ./build.sh      # -> out/RECHNER.GEO
+SDK=/pfad/zu/pcgeos-1-sdk-v2 test/run_tests.sh
+```
+
+Python 3 mit `mpmath`, `matplotlib`, `pillow`; für die Tests `unicorn`.
+
+## Lizenz
+
+2026 (c) Johannes Möller, Syhra. Apache-Lizenz 2.0 ([LICENSE](LICENSE)).
