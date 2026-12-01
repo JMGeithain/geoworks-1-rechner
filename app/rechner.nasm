@@ -134,6 +134,7 @@
 %define CL_FNP 8
 %define CL_OPP 9
 %define CL_DIM 10
+%define CL_FRAME 11
 
 ; Textlage: Oberkante = Mitte - Größe*TXT_YC/100
 %define TXT_YC 58
@@ -1666,12 +1667,25 @@ redraw_dyn:
  ret
 
 paint_all:
+ ; Fläche außerhalb des Rechnerfelds in Fenstergrau
+ mov al,CL_FRAME
+ call g_area
+ mov ax,CANVAS_W
+ xor bx,bx
+ mov cx,CANVAS_W+60
+ mov dx,CANVAS_H+60
+ call g_rect
+ xor ax,ax
+ mov bx,CANVAS_H
+ mov cx,CANVAS_W
+ mov dx,CANVAS_H+60
+ call g_rect
  mov al,CL_BG
  call g_area
  xor ax,ax
  xor bx,bx
- mov cx,CANVAS_W+40
- mov dx,CANVAS_H+40
+ mov cx,CANVAS_W
+ mov dx,CANVAS_H
  call g_rect
  cmp byte [S_PANEL],0
  je .calc
@@ -2475,7 +2489,7 @@ paint_display:
  call g_area
  xor ax,ax
  xor bx,bx
- mov cx,CANVAS_W+40
+ mov cx,CANVAS_W
  mov dx,[DH]
  call g_rect
  call make_display
@@ -2773,7 +2787,7 @@ paint_history:
  xor ax,ax
  mov bx,56
  mov cx,228
- mov dx,CANVAS_H+40
+ mov dx,CANVAS_H
  call g_rect
  mov al,CL_DIM
  call g_textcol
@@ -3035,6 +3049,7 @@ col_tab:
  db 15,0xD9,0xD9,0xD9            ; AC gedrückt
  db 14,0xFC,0xC7,0x8E            ; Rechenzeichen gedrückt
  db 7, 0x8E,0x8E,0x93            ; Nebentext
+ db 7, 0xAA,0xAA,0xAA            ; Fenstergrau unter dem Rechnerfeld
 style_cols:
  db CL_NUM,CL_WHITE, CL_FN,CL_BLACK, CL_OP,CL_WHITE, CL_SCI,CL_WHITE, CL_NUM,CL_WHITE
 style_press:
@@ -3167,7 +3182,7 @@ info_lines:
  db 'kein Rechen-Koprozessor n',0x9a,'tig.',0
  db '2026 (c) Johannes M',0x9a,'ller, Syhra',0
  db 'Apache-Lizenz 2.0',0
- db 'Build: 20261201-3',0
+ db 'Build: 20261201-4',0
  db 0
 info_hint: db 'Taste oder Mausklick: zur',0x9f,'ck zum Rechner',0
 
