@@ -52,6 +52,8 @@ my ($primary_h,$title_h,$view_h,$app_h)=(0x24,0x26,0x28,0x24);
 my $vis_res=11; # resources 5 through 10 are the six app icon monikers
 my $primary=base(88,sibling=>[$app_h|1,0x1004],child=>[$view_h,SAME_BLOCK],moniker=>$title_h)."\0" x 5;
 set16(\$primary,0x1c,0x22); set16(\$primary,0x1e,0x80);
+# Fenstergröße beim Start passend zum Inhalt (Fenster-Hint 7,2 wie in Schnecke).
+my $primary_hints=0xa4;
 my $mkview=sub {
     my $sib=shift;
     my $v=base(75,sibling=>$sib); $v.="\0" x (71-length($v));
@@ -67,6 +69,7 @@ my $check=object_block(3,{
     $view_h=>[$mkview->([$primary_h|1,SAME_BLOCK]),7]
 },6);
 die "interface block differs from the SDK output\n" unless $check eq $res[3]{data};
+set16(\$primary,0x18,$primary_hints);
 
 # Menüs: Bearbeiten, Ansicht, Hilfe (wie Zeichensatz Tabelle / GeoZeit).
 my ($editmenu,$editmenu_m,$editmenu_hints)=(0x2a,0x2c,0x2e);
@@ -129,10 +132,11 @@ $chunks{$H{cl}}=[base(68,sibling=>[$H{bar}|1,SAME_BLOCK],moniker=>$H{clm},states
 $chunks{$H{clm}}=[moniker("Schlie\xa7en",0xff),2];
 $chunks{$info}=[base(68,sibling=>[$hm|1,SAME_BLOCK],moniker=>$info_m,states=>0xc004).pack('vvv',0x22,0x1000|$vis_res,0x0c15),7];
 $chunks{$info_m}=[moniker('Info',0),2];
+$chunks{$primary_hints}=[pack('v2',0x4041,8).pack('v2',7,2),2];
 die "edit menu chunks overlap the view menu\n" if $edit_chunks[-1][1]>=$viewmenu;
 die "view menu chunks overlap the help menu\n" if $view_chunks[-1][1]>=$hm;
 $chunks{$view_h}[0]=$view;
-my $chunk_count=($info_m+2-0x20)/2;
+my $chunk_count=($primary_hints+2-0x20)/2;
 $chunk_count++ if $chunk_count%2;
 $res[3]{data}=object_block(3,\%chunks,$chunk_count);
 

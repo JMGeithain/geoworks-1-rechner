@@ -57,9 +57,8 @@ C s sin, c cos, t tan, l ln, g log, w Wurzel, q x hoch 2, r 1/x, z Zufall.
 
 H BEARBEITEN UND FARBEN
 B Bearbeiten > Kopieren legt die Anzeige in die Zwischenablage.
-B Ansicht > 16 Farben benutzt die GeoWorks-Grundfarben (Orange wird
-C braun). Ansicht > Echtfarben zeichnet mit den iPhone-Farben, wenn der
-C Bildschirmtreiber mehr Farben kann.
+B Ansicht > Echtfarben (voreingestellt) zeichnet mit den iPhone-Farben.
+C Ansicht > 16 Farben benutzt die GeoWorks-Grundfarben (Orange wird braun).
 
 H HINWEIS
 T Der Rechner hat ein eigenes Rechenwerk mit 64-Bit-Mantisse und braucht

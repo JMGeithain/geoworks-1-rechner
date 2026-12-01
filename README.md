@@ -20,7 +20,8 @@ einer Ersatzschrift), nicht aus GeoWorks.*
 2. [`release/RECHNER.GEO`](release/RECHNER.GEO) nach `GEOWORKS/WORLD` kopieren.
 3. GeoWorks starten und im GeoManager **Rechner** öffnen.
 
-Token `RECH`, Geode-Name `rechner`.
+Token `RECH`, Geode-Name `rechner`. Das Fenster startet passend zum Inhalt
+(Fenster-Hint 7,2 wie bei Schnecke).
 
 ## Ansichten (Menü Ansicht)
 
@@ -37,9 +38,9 @@ Token `RECH`, Geode-Name `rechner`.
   Zieleinheit (je mit `<` `>`), das Ergebnis orange, **Tauschen** vertauscht.
   Kategorien: Länge, Fläche, Volumen, Gewicht, Temperatur, Tempo, Zeit,
   Daten, Energie, Druck, Winkel (73 Einheiten).
-- **16 Farben / Echtfarben (RGB):** Voreingestellt sind die GeoWorks-
-  Grundfarben (Orange wird dort braun). „Echtfarben“ setzt die Farben als RGB
-  (`AH = 80h`) für Treiber mit mehr Farben.
+- **Echtfarben (RGB) / 16 Farben:** Voreingestellt sind Echtfarben (RGB mit
+  `AH = 80h`, in GeoWorks 1.28 geprüft). „16 Farben“ nimmt die GeoWorks-
+  Grundfarben (Orange wird dort braun).
 
 ## Rechnen
 
@@ -88,9 +89,8 @@ Im 8086-Emulator (Unicorn) mit dem echten Code, Kernelaufrufe als Attrappe:
 - `test/fuzz.py`: zufällige Tasten, Mausklicks, Menübefehle und
   Tastaturzeichen in allen Ansichten, mit Stapel- und Registerprüfung.
 
-**Noch nicht in GeoWorks 1.28 geprüft** (`native_runtime_tested: false`):
-Lage der Schrift in den Tasten, Echtfarben-Modus, Tastencodes des
-Ziffernblocks.
+In GeoWorks 1.28 laufen alle drei Ansichten, Menüs, Hilfefenster, Icon und
+Echtfarben. Noch offen: Tastencodes des Ziffernblocks.
 
 ## Bauen
 

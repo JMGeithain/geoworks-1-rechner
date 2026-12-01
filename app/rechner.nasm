@@ -251,6 +251,7 @@ ensure_state:
 
 init_calc:
  mov byte [S_DEG],1
+ mov byte [S_RGB],1              ; Echtfarben
  mov byte [S_MODE],0
  mov byte [S_PRESS],0xff
  mov byte [S_UF],2              ; Meter
@@ -3161,7 +3162,7 @@ info_lines:
  db 'kein Rechen-Koprozessor n',0x9a,'tig.',0
  db '2026 (c) Johannes M',0x9a,'ller, Syhra',0
  db 'Apache-Lizenz 2.0',0
- db 'Build: 20261201-1',0
+ db 'Build: 20261201-2',0
  db 0
 info_hint: db 'Taste oder Mausklick: zur',0x9f,'ck zum Rechner',0
 
