@@ -2222,7 +2222,7 @@ frac_y:
 ; Pi an LX (Breite 0,58 Größe)
 draw_pi:
  mov ax,[RSZ]
- mov bx,58
+ mov bx,80
  mul bx
  mov bx,100
  div bx
@@ -2718,6 +2718,9 @@ draw_key:
 
 ; Schriftgröße für die Taste -> AX
 key_size:
+ mov ax,18
+ cmp byte [KC],K_PI
+ je .d
  mov ax,12
  cmp byte [KS],ST_SMALL
  je .d
@@ -3039,10 +3042,10 @@ zstr_cs_n:
 ; logische Farben: 16-Farben-Index, R, G, B
 col_tab:
  db 0, 0x00,0x00,0x00            ; Hintergrund
- db 8, 0x33,0x33,0x33            ; Zifferntasten
+ db 8, 0x3C,0x3C,0x3C            ; Zifferntasten
  db 7, 0xA5,0xA5,0xA5            ; AC ± %
  db 6, 0xFF,0x9F,0x0A            ; Rechenzeichen (orange)
- db 8, 0x21,0x21,0x21            ; wissenschaftliche Tasten
+ db 8, 0x30,0x30,0x30            ; wissenschaftliche Tasten (bei EGA noch grau)
  db 15,0xFF,0xFF,0xFF            ; weiß
  db 0, 0x00,0x00,0x00            ; schwarz
  db 7, 0x73,0x73,0x73            ; Ziffer gedrückt
@@ -3182,7 +3185,7 @@ info_lines:
  db 'kein Rechen-Koprozessor n',0x9a,'tig.',0
  db '2026 (c) Johannes M',0x9a,'ller, Syhra',0
  db 'Apache-Lizenz 2.0',0
- db 'Build: 20261201-4',0
+ db 'Build: 20261201-5',0
  db 0
 info_hint: db 'Taste oder Mausklick: zur',0x9f,'ck zum Rechner',0
 
