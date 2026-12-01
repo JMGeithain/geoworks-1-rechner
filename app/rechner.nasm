@@ -9,8 +9,8 @@
 %define VIS_RES   11
 %define VIS_CHUNK 0x22
 %define FONT_SANS 0x1200
-%define CANVAS_W  540
-%define CANVAS_H  350
+%define CANVAS_W  420
+%define CANVAS_H  280
 
 ; ---- dgroup (Prozessdaten) ----
 %define V_SEG  0xAC            ; Segment des Zustandsblocks
@@ -437,14 +437,14 @@ vis_start_select:
  cmp byte [S_MODE],0
  jne .done
  mov ax,[S_ECX]
- cmp ax,12
+ cmp ax,8
  jb .done
- cmp ax,300
+ cmp ax,228
  jae .done
  mov ax,[S_EDX]
- sub ax,96
+ sub ax,76
  jb .done
- mov bl,34
+ mov bl,28
  div bl
  xor ah,ah
  cmp al,[S_HN]
@@ -1849,16 +1849,16 @@ measure_ds:
 
 ; Füllfarbe gesetzt; abgerundete Fläche KX,KY,KW,KH
 pill:
- mov si,pill_r23
- mov cx,23
- cmp word [KH],46
+ mov si,pill_r19
+ mov cx,19
+ cmp word [KH],38
  je .t
- mov si,pill_r20
- mov cx,20
- cmp word [KH],40
+ mov si,pill_r15
+ mov cx,15
+ cmp word [KH],30
  je .t
- mov si,pill_r14
- mov cx,14
+ mov si,pill_r12
+ mov cx,12
 .t:
  mov [GT],cx                     ; Radius
  mov cl,[cs:si]
@@ -2339,10 +2339,7 @@ draw_glyph:
  ; geteilt: Strich und zwei Punkte
  call .hbar
  mov ax,[GN]
- mov bx,ax
- shr bx,1
- shr bx,1
- sub ax,bx
+ add ax,[GT]
  mov [GD],ax
  add word [GT],2
  mov ax,[LCY]
@@ -2467,12 +2464,12 @@ make_display:
  ret
 
 paint_display:
- mov word [DH],72
- mov word [LSZ],44
+ mov word [DH],54
+ mov word [LSZ],36
  cmp byte [S_MODE],1
  jne .h
- mov word [DH],112
- mov word [LSZ],46
+ mov word [DH],102
+ mov word [LSZ],40
 .h:
  mov al,CL_BG
  call g_area
@@ -2487,7 +2484,7 @@ paint_display:
  mov cx,[S_TMP2]
  mov dx,[LSZ]
  call measure_ds
- cmp ax,500
+ cmp ax,396
  jbe .ok
  sub word [LSZ],2
  cmp word [LSZ],14
@@ -2499,7 +2496,7 @@ paint_display:
  mov dx,[LSZ]
  call g_font
  pop cx
- mov ax,526
+ mov ax,408
  sub ax,cx
  mov ax,[LSZ]
  mov bx,108
@@ -2509,7 +2506,7 @@ paint_display:
  mov bx,[DH]
  sub bx,ax
  sub bx,2
- mov ax,526
+ mov ax,408
  sub ax,cx
  mov si,DSTR
  mov cx,[S_TMP2]
@@ -2519,16 +2516,16 @@ paint_display:
  jne .d
  mov al,CL_DIM
  call g_textcol
- mov dx,14
+ mov dx,12
  call g_font
  cmp byte [S_DEG],0
  jne .m
  mov si,txt_rad
  mov cx,3
  call text_cs
- mov ax,16
+ mov ax,12
  mov bx,[DH]
- sub bx,24
+ sub bx,20
  call g_text
 .m:
  cmp word [MEM+6],0
@@ -2536,9 +2533,9 @@ paint_display:
  mov si,txt_m
  mov cx,1
  call text_cs
- mov ax,56
+ mov ax,44
  mov bx,[DH]
- sub bx,24
+ sub bx,20
  call g_text
 .d:
  ret
@@ -2707,23 +2704,26 @@ draw_key:
 
 ; Schriftgröße für die Taste -> AX
 key_size:
- mov ax,16
+ mov ax,12
  cmp byte [KS],ST_SMALL
  je .d
- cmp word [KH],28
+ cmp word [KH],24
  je .d
  cmp byte [S_MODE],1
  je .sci
- mov ax,24
+ mov ax,20
  cmp byte [KS],ST_FN
  jne .d
- mov ax,20
+ mov ax,17
  ret
 .sci:
- mov ax,17
+ mov ax,16
+ cmp byte [KS],ST_OP
+ je .d
+ mov ax,14
  cmp byte [KS],ST_SCI
  jne .d
- mov ax,14
+ mov ax,11
 .d:
  ret
 
@@ -2771,25 +2771,25 @@ paint_history:
  mov al,CL_BG
  call g_area
  xor ax,ax
- mov bx,74
- mov cx,304
+ mov bx,56
+ mov cx,228
  mov dx,CANVAS_H+40
  call g_rect
  mov al,CL_DIM
  call g_textcol
- mov dx,13
+ mov dx,11
  call g_font
  mov si,txt_hist
  call zstr_cs
- mov ax,16
- mov bx,78
+ mov ax,12
+ mov bx,58
  call g_text
  cmp byte [S_HN],0
  jne .list
  mov si,txt_nohist
  call zstr_cs
- mov ax,16
- mov bx,104
+ mov ax,12
+ mov bx,80
  jmp g_text
 .list:
  xor bx,bx
@@ -2811,18 +2811,18 @@ paint_history:
  mov cx,9
  call ftoa
  mov si,LSTR
- mov dx,20
+ mov dx,16
  call g_font
  call measure_ds
  mov dx,ax
- mov ax,292
+ mov ax,216
  sub ax,dx
  pop bx
  push bx
  push ax
- mov ax,34
+ mov ax,28
  mul bx
- add ax,98
+ add ax,78
  mov bx,ax
  pop ax
  call g_text
@@ -2841,7 +2841,7 @@ clr_rect:
  pop ax
  jmp g_rect
 
-; zentrierten Text CS:SI (nullterminiert) bei Größe DX, Mitte 152, Höhe BX
+; zentrierten Text CS:SI (nullterminiert) bei Größe DX, Mitte 113, Höhe BX
 center_cs:
  push bx
  push dx
@@ -2849,7 +2849,7 @@ center_cs:
  call zstr_cs
  call measure_ds
  shr ax,1
- mov dx,152
+ mov dx,113
  sub dx,ax
  mov ax,dx
  pop dx
@@ -2857,85 +2857,90 @@ center_cs:
  jmp g_text
 
 paint_conv:
- mov ax,44
- mov bx,88
- mov cx,260
- mov dx,124
+ mov ax,0
+ mov bx,56
+ mov cx,228
+ mov dx,74
+ call clr_rect
+ mov ax,34
+ mov bx,74
+ mov cx,192
+ mov dx,100
  call clr_rect
  mov ax,0
- mov bx,124
- mov cx,304
- mov dx,158
+ mov bx,100
+ mov cx,228
+ mov dx,120
  call clr_rect
- mov ax,44
- mov bx,158
- mov cx,260
- mov dx,192
- call clr_rect
- mov ax,0
- mov bx,192
- mov cx,304
- mov dx,244
- call clr_rect
- mov ax,44
- mov bx,244
- mov cx,260
- mov dx,276
+ mov ax,34
+ mov bx,120
+ mov cx,192
+ mov dx,146
  call clr_rect
  mov ax,0
- mov bx,276
- mov cx,304
- mov dx,306
+ mov bx,146
+ mov cx,228
+ mov dx,188
+ call clr_rect
+ mov ax,34
+ mov bx,188
+ mov cx,192
+ mov dx,214
+ call clr_rect
+ mov ax,0
+ mov bx,214
+ mov cx,228
+ mov dx,248
  call clr_rect
  ; Überschriften
  mov al,CL_DIM
  call g_textcol
- mov dx,13
+ mov dx,11
  call g_font
  mov si,txt_conv
  call zstr_cs
- mov ax,16
- mov bx,74
+ mov ax,12
+ mov bx,58
  call g_text
  mov si,txt_from
  call zstr_cs
- mov ax,16
- mov bx,138
+ mov ax,12
+ mov bx,104
  call g_text
  mov si,txt_to
  call zstr_cs
- mov ax,16
- mov bx,222
+ mov ax,12
+ mov bx,172
  call g_text
  ; Kategorie und Einheiten
  mov al,CL_WHITE
  call g_textcol
  call cat_ptr
  mov si,[cs:si]
- mov dx,20
- mov bx,94
+ mov dx,16
+ mov bx,77
  call center_cs
  mov al,[S_UF]
  call unit_name
- mov dx,16
- mov bx,164
+ mov dx,13
+ mov bx,124
  call center_cs
  mov al,[S_UT]
  call unit_name
- mov dx,16
- mov bx,248
+ mov dx,13
+ mov bx,192
  call center_cs
  ; Werte
  call make_display
  mov si,DSTR
  mov cx,[S_TMP2]
- mov dx,20
+ mov dx,16
  call g_font
  call measure_ds
  mov dx,ax
- mov ax,292
+ mov ax,216
  sub ax,dx
- mov bx,196
+ mov bx,150
  call g_text
  cmp byte [S_EST],0
  jne .d
@@ -2947,13 +2952,13 @@ paint_conv:
  mov cx,10
  call ftoa
  mov si,LSTR
- mov dx,24
+ mov dx,20
  call g_font
  call measure_ds
  mov dx,ax
- mov ax,292
+ mov ax,216
  sub ax,dx
- mov bx,278
+ mov bx,216
  call g_text
 .d:
  ret
@@ -2962,17 +2967,17 @@ paint_conv:
 paint_info:
  mov al,CL_WHITE
  call g_textcol
- mov dx,28
+ mov dx,22
  call g_font
  mov si,info_title
  call zstr_cs
- mov ax,40
- mov bx,40
+ mov ax,24
+ mov bx,18
  call g_text
- mov dx,15
+ mov dx,13
  call g_font
  mov si,info_lines
- mov bx,96
+ mov bx,62
 .l:
  cmp byte [cs:si],0
  je .d
@@ -2981,18 +2986,18 @@ paint_info:
  pop bx
  push si
  mov si,LSTR
- mov ax,40
+ mov ax,24
  call g_text
  pop si
- add bx,26
+ add bx,22
  jmp .l
 .d:
  mov al,CL_OP
  call g_textcol
  mov si,info_hint
  call zstr_cs
- mov ax,40
- mov bx,310
+ mov ax,24
+ mov bx,236
  jmp g_text
 ; wie zstr_cs, SI zeigt danach hinter die Null
 zstr_cs_keep:
@@ -3162,7 +3167,7 @@ info_lines:
  db 'kein Rechen-Koprozessor n',0x9a,'tig.',0
  db '2026 (c) Johannes M',0x9a,'ller, Syhra',0
  db 'Apache-Lizenz 2.0',0
- db 'Build: 20261201-2',0
+ db 'Build: 20261201-3',0
  db 0
 info_hint: db 'Taste oder Mausklick: zur',0x9f,'ck zum Rechner',0
 

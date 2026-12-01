@@ -132,7 +132,7 @@ def pill_runs(r):
         else:
             runs.append([dy, 1, hw])
     return runs
-for r in (14, 20, 23):
+for r in (12, 15, 19):
     runs = pill_runs(r)
     L.append('pill_r%d: db %d' % (r, len(runs)))
     for dy, h, hw in runs:
@@ -163,9 +163,9 @@ std = []
 for ri, row in enumerate(std_rows):
     for ci, k in enumerate(row):
         if k is None: continue
-        x, y = 312 + 56 * ci, 76 + 54 * ri
-        w = 102 if k == '0' else 46
-        std.append((x, y, w, 46, k, style(k)))
+        x, y = 232 + 46 * ci, 58 + 44 * ri
+        w = 84 if k == '0' else 38
+        std.append((x, y, w, 38, k, style(k)))
 sci_rows = [['(', ')', 'mc', 'm+', 'm-', 'mr', 'AC', 'NEG', '%', '/'],
             ['2nd', 'x2', 'x3', 'xy', 'ex', '10x', '7', '8', '9', '*'],
             ['inv', 'sqrt', 'cbrt', 'yroot', 'ln', 'log', '4', '5', '6', '-'],
@@ -175,14 +175,14 @@ sci = []
 for ri, row in enumerate(sci_rows):
     for ci, k in enumerate(row):
         if k is None: continue
-        x, y = 13 + 52 * ci, 116 + 46 * ri
-        w = 98 if k == '0' else 46
-        sci.append((x, y, w, 40, k, style(k)))
+        x, y = 12 + 40 * ci, 106 + 34 * ri
+        w = 76 if k == '0' else 36
+        sci.append((x, y, w, 30, k, style(k)))
 conv = list(std) + [
-    (14, 92, 28, 28, 'catp', ST_SMALL), (262, 92, 28, 28, 'catn', ST_SMALL),
-    (14, 160, 28, 28, 'fromp', ST_SMALL), (262, 160, 28, 28, 'fromn', ST_SMALL),
-    (14, 244, 28, 28, 'top', ST_SMALL), (262, 244, 28, 28, 'ton', ST_SMALL),
-    (96, 306, 112, 28, 'swap', ST_FN)]
+    (8, 74, 24, 24, 'catp', ST_SMALL), (194, 74, 24, 24, 'catn', ST_SMALL),
+    (8, 120, 24, 24, 'fromp', ST_SMALL), (194, 120, 24, 24, 'fromn', ST_SMALL),
+    (8, 188, 24, 24, 'top', ST_SMALL), (194, 188, 24, 24, 'ton', ST_SMALL),
+    (63, 250, 100, 24, 'swap', ST_FN)]
 emit('lay_std', std); emit('lay_sci', sci); emit('lay_conv', conv)
 
 # Kategorien und Einheiten

@@ -20,8 +20,9 @@ einer Ersatzschrift), nicht aus GeoWorks.*
 2. [`release/RECHNER.GEO`](release/RECHNER.GEO) nach `GEOWORKS/WORLD` kopieren.
 3. GeoWorks starten und im GeoManager **Rechner** öffnen.
 
-Token `RECH`, Geode-Name `rechner`. Das Fenster startet passend zum Inhalt
-(Fenster-Hint 7,2 wie bei Schnecke).
+Token `RECH`, Geode-Name `rechner`. Das Rechnerfeld ist 420 × 280 Punkte groß
+und passt damit auch auf VGA (640 × 480); das Fenster startet passend zum
+Inhalt (Fenster-Hint 7,2 wie bei Schnecke).
 
 ## Ansichten (Menü Ansicht)
 

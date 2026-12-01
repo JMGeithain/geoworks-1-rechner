@@ -19,5 +19,5 @@ mkdir -p "$HERE/out"
 python3 "$HERE/tools/gen_helptext.py" 8a 8e "$HERE/out"
 python3 "$HERE/tools/build_icon.py" "$HERE/icon/rechner.pcx" "$HERE/out/icon"
 SDK="$SDK" perl "$HERE/tools/postbuild.pl" \
-    "$SDK/build/rechner/rechner.geo" "$HERE/out/RECHNER.GEO" "$HERE/out/icon" 540 350
+    "$SDK/build/rechner/rechner.geo" "$HERE/out/RECHNER.GEO" "$HERE/out/icon" 420 280
 echo "Gebaut: $HERE/out/RECHNER.GEO"

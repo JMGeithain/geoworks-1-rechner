@@ -23,7 +23,7 @@ for trial in range(12):
             k = random.randrange(57)
             a.run('do_key', ax=k)
         elif r < 0.9:
-            far(a, 'vis_start_select', cx=random.randrange(540), dx=random.randrange(350))
+            far(a, 'vis_start_select', cx=random.randrange(420), dx=random.randrange(280))
         else:
             ch = random.choice(b'0123456789+-*/=,.%()^!enpsctlgwqrz\r\x1b\x08')
             far(a, 'vis_kbd_char', cx=ch, dx=0)
