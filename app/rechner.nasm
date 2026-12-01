@@ -404,9 +404,18 @@ vis_kbd_char:
  mov ax,0x8000
  jmp vis_ret
 .scan:
- ; Ziffernblock über den Scancode (BP oben), unabhängig von NumLock
+ ; Ziffernblock über den Scancode (BP oben), unabhängig von NumLock.
+ ; Erweiterte Tasten (DL Bit 4: Pfeile, Pos1, Ende … neben dem Block)
+ ; zählen nicht, außer Enter und geteilt des Ziffernblocks.
  mov ax,[S_EBP]
  mov al,ah
+ test byte [S_EDX],0x10
+ jz .sk
+ cmp al,0x35
+ je .sk
+ cmp al,0x1c
+ jne .pass
+.sk:
  mov si,scan_map
 .sf:
  mov ah,[cs:si]
@@ -3233,7 +3242,7 @@ scan_map:
  db 0x53,K_COMMA, 0x4a,K_SUB, 0x4e,K_ADD, 0x37,K_MUL, 0x35,K_DIV, 0x1c,K_EQ, 0
 ; Steuertasten (Zeichensatz FFh)
 ctrl_map:
- db 0x0d,K_EQ, 0x8d,K_EQ, 0x94,K_EQ, 0x1b,K_AC, 0x95,K_AC, 0x08,K_BS, 0x7f,K_AC
+ db 0x0d,K_EQ, 0x8d,K_EQ, 0x1b,K_AC, 0x08,K_BS, 0x7f,K_AC
  db 0xaa,K_MUL, 0xab,K_ADD, 0xad,K_SUB, 0xae,K_COMMA, 0xaf,K_DIV
  db 0x2f,K_DIV                   ; Ziffernblock geteilt (FF2Fh, gemessen)
  db 0
@@ -3256,7 +3265,7 @@ info_lines:
  db 'kein Rechen-Koprozessor n',0x9a,'tig.',0
  db '2026 (c) Johannes M',0x9a,'ller, Syhra',0
  db 'Apache-Lizenz 2.0',0
- db 'Build: 20261201-7',0
+ db 'Build: 20261201-8',0
  db 0
 txt_lastkey: db 'Letzte Taste: ',0
 info_hint: db 'Taste oder Mausklick: zur',0x9f,'ck zum Rechner',0
