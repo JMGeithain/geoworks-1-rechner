@@ -3234,7 +3234,9 @@ scan_map:
 ; Steuertasten (Zeichensatz FFh)
 ctrl_map:
  db 0x0d,K_EQ, 0x8d,K_EQ, 0x94,K_EQ, 0x1b,K_AC, 0x95,K_AC, 0x08,K_BS, 0x7f,K_AC
- db 0xaa,K_MUL, 0xab,K_ADD, 0xad,K_SUB, 0xae,K_COMMA, 0xaf,K_DIV, 0
+ db 0xaa,K_MUL, 0xab,K_ADD, 0xad,K_SUB, 0xae,K_COMMA, 0xaf,K_DIV
+ db 0x2f,K_DIV                   ; Ziffernblock geteilt (FF2Fh, gemessen)
+ db 0
 
 txt_error: db 'Fehler'
 txt_error_end:
@@ -3254,7 +3256,7 @@ info_lines:
  db 'kein Rechen-Koprozessor n',0x9a,'tig.',0
  db '2026 (c) Johannes M',0x9a,'ller, Syhra',0
  db 'Apache-Lizenz 2.0',0
- db 'Build: 20261201-6',0
+ db 'Build: 20261201-7',0
  db 0
 txt_lastkey: db 'Letzte Taste: ',0
 info_hint: db 'Taste oder Mausklick: zur',0x9f,'ck zum Rechner',0
