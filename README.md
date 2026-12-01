@@ -7,12 +7,11 @@ Native 8086-Anwendung für das Ensemble-1.2-Profil des
 die Zeichensatz Tabelle (eigenes VisContent-Objekt, echte Menüs, echtes
 Hilfefenster wie in GeoZeit).
 
-![Standard](bilder/01-standard-16farben.png)
-![Wissenschaftlich](bilder/02-wissenschaftlich-echtfarben.png)
-![Umrechnen](bilder/03-umrechnen-echtfarben.png)
+![Standard](bilder/01-standard.png)
+![Wissenschaftlich](bilder/02-wissenschaftlich.png)
+![Umrechnen](bilder/03-umrechnen.png)
 
-*Die Bilder stammen aus dem Emulator-Test (Zeichenaufrufe nachgezeichnet mit
-einer Ersatzschrift), nicht aus GeoWorks.*
+*Aufnahmen aus GeoWorks 1.28 (DOSBox).*
 
 ## Installation
 
@@ -90,9 +89,12 @@ Im 8086-Emulator (Unicorn) mit dem echten Code, Kernelaufrufe als Attrappe:
 - `test/fuzz.py`: zufällige Tasten, Mausklicks, Menübefehle und
   Tastaturzeichen in allen Ansichten, mit Stapel- und Registerprüfung.
 
-In GeoWorks 1.28 laufen alle drei Ansichten, Menüs, Hilfefenster, Icon und
-Echtfarben. Der Ziffernblock wird über den Scancode erkannt (unabhängig von
-NumLock); die Info-Seite zeigt die zuletzt gedrückte Taste (CX DX BP).
+**In GeoWorks 1.28 getestet:** alle drei Ansichten, Menüs, Hilfefenster, Icon,
+Echtfarben und 16 Farben (auch VGA und EGA), Zwischenablage, Tastatur und
+Ziffernblock. Der Ziffernblock wird über den Scancode erkannt; ohne NumLock
+gehen alle Ziffern außer 3, 5 und 9 sowie dem Komma (die Bild-Tasten und die
+mittlere 5 erreichen den Rechner nicht). Die Info-Seite zeigt die zuletzt
+gedrückte Taste (CX DX BP).
 
 ## Bauen
 
