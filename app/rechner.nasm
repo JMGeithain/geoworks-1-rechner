@@ -43,6 +43,9 @@
 %define S_ECX   0x3DA          ; Register beim Eintritt (für die Oberklasse)
 %define S_EDX   0x3DC
 %define S_EBP   0x3DE
+%define S_LKCX  0x640          ; letzte Taste (für die Info-Seite)
+%define S_LKDX  0x642
+%define S_LKBP  0x644
 %define IB      0x3E0          ; Eingabetext, 32 Bytes
 %define X       0x400          ; angezeigter Wert
 %define MEM     0x40C
@@ -344,6 +347,9 @@ menu_rgb:
 ; CL = Zeichen, CH = Zeichensatz (FFh Steuertasten), DL = Flags (Bit 0 Loslassen)
 vis_kbd_char:
  VIS_ENTER
+ mov [S_LKCX],cx
+ mov [S_LKDX],dx
+ mov [S_LKBP],bp
  test dl,0x81
  jnz .pass
  cmp ch,0xff
@@ -366,7 +372,7 @@ vis_kbd_char:
 .find:
  mov ah,[cs:si]
  or ah,ah
- jz .pass
+ jz .scan
  cmp ah,al
  je .found
  add si,2
@@ -397,6 +403,19 @@ vis_kbd_char:
  call press_key
  mov ax,0x8000
  jmp vis_ret
+.scan:
+ ; Ziffernblock über den Scancode (BP oben), unabhängig von NumLock
+ mov ax,[S_EBP]
+ mov al,ah
+ mov si,scan_map
+.sf:
+ mov ah,[cs:si]
+ or ah,ah
+ jz .pass
+ cmp ah,al
+ je .found
+ add si,2
+ jmp .sf
 .pass:
  mov ax,0x007b
  jmp vis_super
@@ -3009,6 +3028,28 @@ paint_info:
  add bx,22
  jmp .l
 .d:
+ ; letzte Taste: CX DX BP als Hex
+ push bx
+ mov si,txt_lastkey
+ call zstr_cs
+ mov di,LSTR
+ add di,cx
+ mov ax,[S_LKCX]
+ call put_hex4
+ mov al,' '
+ stosb
+ mov ax,[S_LKDX]
+ call put_hex4
+ mov al,' '
+ stosb
+ mov ax,[S_LKBP]
+ call put_hex4
+ mov cx,di
+ sub cx,LSTR
+ mov si,LSTR
+ pop bx
+ mov ax,24
+ call g_text
  mov al,CL_OP
  call g_textcol
  mov si,info_hint
@@ -3016,6 +3057,30 @@ paint_info:
  mov ax,24
  mov bx,236
  jmp g_text
+; AX als 4 Hexziffern nach ES:DI
+put_hex4:
+ push cx
+ push dx
+ mov dx,ax
+ mov cx,4
+.l:
+ push cx
+ mov cl,4
+ rol dx,cl
+ pop cx
+ mov al,dl
+ and al,0x0f
+ add al,'0'
+ cmp al,'9'
+ jbe .o
+ add al,7
+.o:
+ stosb
+ loop .l
+ pop dx
+ pop cx
+ ret
+
 ; wie zstr_cs, SI zeigt danach hinter die Null
 zstr_cs_keep:
  call zstr_cs_n
@@ -3162,6 +3227,10 @@ kbd_map:
  db 'l',K_LN, 'L',K_LN, 'g',K_LOG, 'G',K_LOG, 'w',K_SQRT, 'W',K_SQRT
  db 'q',K_X2, 'Q',K_X2, 'r',K_INV, 'R',K_INV, 'z',K_RAND, 'Z',K_RAND
  db 0x7f,K_AC, 0
+; Scancodes des Ziffernblocks
+scan_map:
+ db 0x47,7, 0x48,8, 0x49,9, 0x4b,4, 0x4c,5, 0x4d,6, 0x4f,1, 0x50,2, 0x51,3, 0x52,0
+ db 0x53,K_COMMA, 0x4a,K_SUB, 0x4e,K_ADD, 0x37,K_MUL, 0x35,K_DIV, 0x1c,K_EQ, 0
 ; Steuertasten (Zeichensatz FFh)
 ctrl_map:
  db 0x0d,K_EQ, 0x8d,K_EQ, 0x94,K_EQ, 0x1b,K_AC, 0x95,K_AC, 0x08,K_BS, 0x7f,K_AC
@@ -3185,8 +3254,9 @@ info_lines:
  db 'kein Rechen-Koprozessor n',0x9a,'tig.',0
  db '2026 (c) Johannes M',0x9a,'ller, Syhra',0
  db 'Apache-Lizenz 2.0',0
- db 'Build: 20261201-5',0
+ db 'Build: 20261201-6',0
  db 0
+txt_lastkey: db 'Letzte Taste: ',0
 info_hint: db 'Taste oder Mausklick: zur',0x9f,'ck zum Rechner',0
 
 %include "consts.inc"

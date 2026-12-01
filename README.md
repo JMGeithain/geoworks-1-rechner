@@ -91,7 +91,8 @@ Im 8086-Emulator (Unicorn) mit dem echten Code, Kernelaufrufe als Attrappe:
   Tastaturzeichen in allen Ansichten, mit Stapel- und Registerprüfung.
 
 In GeoWorks 1.28 laufen alle drei Ansichten, Menüs, Hilfefenster, Icon und
-Echtfarben. Noch offen: Tastencodes des Ziffernblocks.
+Echtfarben. Der Ziffernblock wird über den Scancode erkannt (unabhängig von
+NumLock); die Info-Seite zeigt die zuletzt gedrückte Taste (CX DX BP).
 
 ## Bauen
 

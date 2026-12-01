@@ -90,9 +90,9 @@ set16(\$view,0x2e,0x8000);
 set16(\$view,0x42,0x22);
 set16(\$view,0x44,0x1000|$vis_res);
 set16(\$view,0x36,$w+20);
-# 8 Punkte mehr Höhe: unter dem Rechnerfeld bleibt ein grauer Rand sichtbar.
-set16(\$view,0x34,$h+8);
-set16(\$view,0x38,$h+18);
+# 5 Punkte mehr Höhe: unter dem Rechnerfeld bleibt ein grauer Rand sichtbar.
+set16(\$view,0x34,$h+5);
+set16(\$view,0x38,$h+15);
 my %chunks=(
     $primary_h=>[$primary,3],
     $title_h=>[text_moniker($g->{long_name}),2],
