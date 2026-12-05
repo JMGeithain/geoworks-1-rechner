@@ -1,0 +1,66 @@
+# Calculator Help -> real help window (tools/gen_helptext.py, RECHNER_LANG=en).
+# Lines: "H " heading, "T " text, "B " bullet, "C " continuation
+# of a bullet, "S " highlighted line, empty line = end of paragraph.
+S To scroll through this help…
+B Use the scroll bar on the right or the Page Up and Page Down buttons at the bottom of the window.
+
+H OVERVIEW
+T The Calculator looks and works like the iPhone calculator. There are
+T three views, chosen in the View menu:
+B Basic: the four basic operations, percent and sign. The history
+C of the latest results is shown on the left.
+B Scientific: additionally parentheses, memory, powers, roots,
+C logarithms, trigonometric and hyperbolic functions, factorial, π, e
+C and random numbers.
+B Convert: convert units of length, area, volume, weight, temperature,
+C speed, time, data, energy, pressure and angle.
+
+H CALCULATING
+B Enter numbers with the digit keys and the decimal point with the point key.
+B Multiplication and division come before addition and subtraction:
+C 2 + 3 x 4 = 14.
+B If another operator is pressed right after an operator, it replaces
+C the previous one. The pending operator is shown in white.
+B Pressing = repeatedly repeats the last operation (2 + 3 = = gives 8).
+B % divides by 100. After + or - the percentage is taken of the first
+C value: 200 + 10 % gives 220.
+B AC clears everything. While a number is being entered the key reads C
+C and clears only the current number.
+B Results are shown with up to 9 digits (Basic) or 14 digits
+C (Scientific), very large and small numbers as 1.5e20.
+B Invalid operations (division by 0, root of negative numbers etc.)
+C show Error. AC or a digit starts again.
+
+H SCIENTIFIC
+B ( ) parentheses. mc, m+, m-, mr: clear, add to, subtract from and
+C recall the memory. An M in the display shows that the memory is in use.
+B 2nd switches to the second functions: y to the x, 2 to the x, log y, log 2 and the
+C inverse functions arcsin, arccos, arctan as well as the inverse hyperbolic functions.
+B x to the y: power (2 x to the y 10 = 1024). y-th root: 27 root 3 = 3.
+B log y: logarithm to the base y (8 log y 2 = 3).
+B x! is the factorial; for numbers with decimals the gamma function is used.
+B EE enters a power of ten (6.02 EE 23).
+B Rad/Deg switches between radians and degrees. If Rad is shown in the
+C display, angles are in radians.
+
+H CONVERT
+B Use the arrows < and > to choose the category, the source unit and
+C the target unit.
+B The number entered appears at the top, the result in orange below.
+B Swap exchanges the units and takes over the result.
+
+H KEYBOARD
+B 0 to 9, point or comma, + - * / and Enter or = work like the keys.
+C The numeric keypad works as well.
+B Esc or Del: AC. Backspace: delete the last digit.
+B ^ power, ! factorial, % percent, ( ) parentheses, e EE, n ±, p π,
+C s sin, c cos, t tan, l ln, g log, w root, q x squared, r 1/x, z random.
+
+H EDIT AND COLORS
+B Edit > Copy puts the display into the clipboard.
+B View > True Color (default) draws with the iPhone colors.
+C View > 16 Colors uses the GeoWorks basic colors (orange becomes brown).
+
+H NOTE
+T The Calculator has its own arithmetic with a 64-bit mantissa and does
+T not need a math coprocessor. It calculates to about 18 digits.

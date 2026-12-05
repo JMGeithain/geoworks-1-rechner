@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """Erzeugt app/consts.inc: Konstanten und Umrechnungsfaktoren im FN-Format
-des Rechners (64-Bit-Mantisse, Wert = M/2^64 * 2^E)."""
+des Rechners (64-Bit-Mantisse, Wert = M/2^64 * 2^E), und app/layout.inc.
+Englische Ausgabe: RECHNER_LANG=en RECHNER_APP=out/app_en (Einheitennamen
+aus units.EN_NAMES)."""
 import os, sys
 from mpmath import mp, mpf, pi, e, log, sqrt, tan
 mp.prec = 200
 here = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, here)
-from units import CATEGORIES
+from units import CATEGORIES, EN_NAMES
+LANG = os.environ.get('RECHNER_LANG', 'de')
+APP = os.environ.get('RECHNER_APP', os.path.join(here, '..', 'app'))
+if LANG == 'en':
+    for c in CATEGORIES:
+        c['name'] = EN_NAMES[c['id']]
+        for u in c['units']:
+            u['name'] = EN_NAMES.get(c['id'] + '.' + u['id'], u['name'])
 
 
 def enc(x):
@@ -70,7 +79,7 @@ out.append('unit_factors:')
 for cat in CATEGORIES:
     for u in cat['units']:
         out.append(line('uf_%s_%s' % (cat['id'], u['id']), mpf(u['f'])))
-open(os.path.join(here, '..', 'app', 'consts.inc'), 'w').write('\n'.join(out) + '\n')
+open(os.path.join(APP, 'consts.inc'), 'w').write('\n'.join(out) + '\n')
 print('consts.inc: %d Konstanten' % (len(C) + 13))
 
 # ------------------------------------------------------------ layout.inc
@@ -203,5 +212,5 @@ for c in CATEGORIES:
     L.append('cat_n_%s: db %s' % (c['id'], macs(c['name'])))
     for u in c['units']:
         L.append('un_%s_%s: db %s' % (c['id'], u['id'], macs(u['name'])))
-open(os.path.join(here, '..', 'app', 'layout.inc'), 'w').write('\n'.join(L) + '\n')
+open(os.path.join(APP, 'layout.inc'), 'w').write('\n'.join(L) + '\n')
 print('layout.inc: %d Tasten (Standard), %d (Wissenschaftlich), %d Einheiten' % (len(std), len(sci), gi))

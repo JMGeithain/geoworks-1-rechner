@@ -4,6 +4,16 @@
 ; Standard- und wissenschaftlicher Taschenrechner nach Art des iPhone-Rechners
 ; mit Umrechnung von Einheiten. Reiner 8086-Code, eigenes Gleitkomma-Rechenwerk.
 %include "ensemble12.inc"
+; Sprache: lang.inc enthält für die englische Ausgabe "%define LANG_EN"
+; (build.sh legt sie an; app/lang.inc ist leer = deutsch).
+%include "lang.inc"
+%ifdef LANG_EN
+%define DEC_CH '.'              ; Dezimalpunkt
+%define GRP_CH ','              ; Tausendertrennung
+%else
+%define DEC_CH ','              ; Dezimalkomma
+%define GRP_CH '.'              ; Tausenderpunkt
+%endif
 %define PROCESS_CLASS 0x40
 %define VIS_CLASS 0x100
 %define VIS_RES   11
@@ -18,6 +28,19 @@
 %define V_WIN  0xB0            ; 1 = Fenster offen
 %define V_ODS  0xC0
 %define V_OSI  0xC2
+; Info-Dialog (Prozess zeichnet in die Info-Ansicht, wie BeispielApp 2.4)
+%define V_FW   0xC4            ; Groesse der Info-Ansicht beim Zeichnen
+%define V_FH   0xC6
+%define V_WTAB 0xC8            ; Berkeley-Breitentabelle der Schriftgroesse
+%define V_INFO 0xCA            ; 1 = Info-Dialog offen
+
+; ---- muss zu tools/postbuild.pl passen ----
+%define UI_RES   3             ; Interface-Block
+%define D_DLG    0xac          ; GenSummons "Info ueber Rechner"
+%define INFO_W   264           ; Groesse der Zeichenflaeche im Dialog
+%define INFO_H   232
+%define FONT_BERK 0x0202       ; Berkeley
+%define C_DLG    7             ; Dialoggrau (Motif)
 
 ; ---- Zustandsblock (0x000..0x3BF: Rechenwerk, siehe fmath.inc/fmt.inc) ----
 %define S_DG    0x3C0          ; dgroup-Segment
@@ -32,7 +55,6 @@
 %define S_NSP   0x3CA          ; Zahlenstapel
 %define S_OSP   0x3CC          ; Operatorstapel
 %define S_LOP   0x3CE          ; letzte Rechenart für wiederholtes =
-%define S_PANEL 0x3CF          ; 1 = Info-Seite
 %define S_CAT   0x3D0
 %define S_UF    0x3D1
 %define S_UT    0x3D2
@@ -43,9 +65,6 @@
 %define S_ECX   0x3DA          ; Register beim Eintritt (für die Oberklasse)
 %define S_EDX   0x3DC
 %define S_EBP   0x3DE
-%define S_LKCX  0x640          ; letzte Taste (für die Info-Seite)
-%define S_LKDX  0x642
-%define S_LKBP  0x644
 %define IB      0x3E0          ; Eingabetext, 32 Bytes
 %define X       0x400          ; angezeigter Wert
 %define MEM     0x40C
@@ -149,15 +168,19 @@ G1_METHOD 0x0a01, app_open
 G1_METHOD 0x0a03, app_close
 G1_METHOD 0x0004, meta_attach
 G1_METHOD 0x0057, view_closed
+G1_METHOD 0x0049, info_exposed
+G1_METHOD 0x007b, info_kbd
+G1_METHOD 0x0c03, info_menu
+G1_METHOD 0x0c04, info_ok
 vis_class_table:
  db 'G1VISCLS'
- dw 12
+ dw 11
  dw 0x2071,0x0049,0x007b,0x00c3
  dw 0x0c10,0x0c11,0x0c12,0x0c13
- dw 0x0c14,0x0c15,0x0c16,0x0c17
+ dw 0x0c14,0x0c16,0x0c17
  dw vis_draw,vis_exposed,vis_kbd_char,vis_start_select
  dw menu_std,menu_sci,menu_conv,menu_copy
- dw menu_clear,menu_info,menu_col16,menu_rgb
+ dw menu_clear,menu_col16,menu_rgb
 
 ; ============================================================ Prozess
 app_open:
@@ -177,11 +200,286 @@ meta_attach:
  KCALL 489
  retf
 
+; Auch die Info-Ansicht gibt an den Prozess aus und meldet ihr Schliessen
+; hier. Solange der Info-Dialog offen ist (V_INFO=1), gilt die Meldung ihr
+; und das Hauptfenster bleibt offen - sonst zeichnet der Rechner nach dem
+; Info-Dialog nicht mehr neu (Ansicht wechseln usw.).
 view_closed:
+ cmp word [V_INFO],0
+ je .main
+ mov word [V_INFO],0
+ jmp .super
+.main:
  mov word [V_WIN],0
+.super:
  mov di,PROCESS_CLASS
  KCALL 489
  retf
+
+; ============================================================ Info-Dialog
+; Datei > Info ueber Rechner: echte GenSummons (gebaut in tools/postbuild.pl)
+; mit einer kleinen GenView fester Groesse (INFO_W x INFO_H). Ihre Ausgabe ist
+; der Prozess; er zeichnet Name, Version, JME-Logo und Copyright, jede Zeile
+; ueber die Berkeley-Breiten mittig. Darunter "OK"; ESC loest "OK" aus
+; (Moniker-Byte 0xFE wie im Ressource-Editor), zusaetzlich info_kbd.
+; Die Hauptansicht gibt an das Vis-Objekt aus, nicht an den Prozess -
+; MSG 0x0049 erreicht den Prozess also nur aus der Info-Ansicht.
+info_menu:
+ mov word [V_INFO],1
+ mov ax,0x4197                    ; MSG_GEN_INTERACTION_INITIATE
+ mov si,D_DLG
+ call info_ui_call
+ retf
+
+info_ok:
+ retf                             ; V_INFO loescht view_closed
+
+info_kbd:
+ test dl,0x81                     ; Loslassen / Zustandstasten durchlassen
+ jnz .pass
+ cmp cl,0x1b                      ; ESC
+ jne .pass
+ cmp word [V_INFO],1
+ jne .pass
+ mov ax,0x419a                    ; MSG_GEN_INTERACTION_DISMISS
+ mov si,D_DLG
+ call info_ui_call
+ retf
+.pass:
+ mov di,PROCESS_CLASS
+ KCALL 489
+ retf
+
+; AX Nachricht, SI Chunk im Interface-Block
+info_ui_call:
+ push bx
+ push di
+ push ax
+ mov bx,UI_RES
+ KCALL 150                        ; GeodeGetResourceHandle
+ pop ax
+ mov di,0x80c0
+ KCALL 169                        ; ObjMessage (call)
+ pop di
+ pop bx
+ ret
+
+info_exposed:
+ mov di,cx
+ KCALL 211                        ; GrCreateState
+ KCALL 446                        ; GrBeginUpdate
+ call info_bounds
+ call info_paint
+ KCALL 447                        ; GrEndUpdate
+ KCALL 212                        ; GrDestroyState
+ retf
+
+; DI = gstate: Groesse nach V_FW/V_FH, Ursprung auf die sichtbare Ecke
+info_bounds:
+ push di
+ KCALL 440                        ; GrGetWinBounds
+ pop di
+ push ax
+ push bx
+ push cx
+ push dx
+ mov si,ax
+ or si,bx
+ jz .not
+ mov dx,ax
+ xor cx,cx
+ xor ax,ax
+ push di
+ KCALL 310                        ; GrApplyTranslation
+ pop di
+.not:
+ pop dx
+ pop cx
+ pop bx
+ pop ax
+ sub cx,ax
+ sub dx,bx
+ inc cx
+ inc dx
+ mov [V_FW],cx
+ mov [V_FH],dx
+ ret
+
+; Zeilen aus info_tab: Groesse, y, Text (0 = Ende, Groesse 1 = Logo)
+info_paint:
+ mov al,C_DLG
+ push di
+ xor ah,ah
+ KCALL 355                        ; GrSetAreaColor
+ pop di
+ xor ax,ax
+ xor bx,bx
+ mov cx,[V_FW]
+ mov dx,[V_FH]
+ push di
+ KCALL 336                        ; GrFillRect
+ pop di
+ mov al,0                         ; schwarz
+ push di
+ xor ah,ah
+ KCALL 359                        ; GrSetTextColor
+ pop di
+ mov si,info_tab
+.l:
+ mov al,[cs:si]
+ or al,al
+ jz .d
+ mov bx,[cs:si+1]
+ add si,3
+ cmp al,1
+ je .logo
+ xor ah,ah
+ push si
+ push bx
+ call info_font
+ pop bx
+ pop si
+ call info_center
+.skip:
+ mov al,[cs:si]                   ; hinter die Null
+ inc si
+ or al,al
+ jnz .skip
+ jmp .l
+.logo:
+ push si
+ mov ax,[V_FW]
+ sub ax,72
+ sar ax,1
+ push di
+ push ds
+ push cs
+ pop ds
+ mov si,logo_bmp
+ xor dx,dx                        ; kein Rueckruf
+ xor cx,cx
+ KCALL 326                        ; GrDrawBitmap
+ pop ds
+ pop di
+ pop si
+ jmp .l
+.d:
+ ret
+
+; AX = Punktgroesse (10 oder 12), Stil normal
+info_font:
+ push di
+ mov bx,bw10
+ cmp ax,12
+ jb .t
+ mov bx,bw12
+.t:
+ mov [V_WTAB],bx
+ mov dx,ax
+ mov cx,FONT_BERK
+ xor ah,ah
+ KCALL 366                        ; GrSetFont
+ pop di
+ push di
+ xor al,al
+ mov ah,0xff
+ KCALL 362                        ; GrSetTextStyle: alle Stile aus
+ pop di
+ ret
+
+; CS:SI NUL-Text waagerecht zentriert in Zeile BX zeichnen
+info_center:
+ push bx
+ xor dx,dx                        ; Breite in Pixeln
+ push si
+.w:
+ mov al,[cs:si]
+ or al,al
+ jz .e
+ inc si
+ sub al,0x20
+ jb .w
+ xor ah,ah
+ mov bx,ax
+ add bx,[V_WTAB]
+ mov al,[cs:bx]
+ add dx,ax
+ jmp .w
+.e:
+ pop si
+ pop bx
+ mov ax,[V_FW]
+ sub ax,dx
+ sar ax,1
+ jns .x
+ xor ax,ax
+.x:
+ push di
+ push si
+ push ds
+ push cs
+ pop ds
+ xor cx,cx
+ KCALL 330                        ; GrDrawText
+ pop ds
+ pop si
+ pop di
+ ret
+
+; Groesse, y, Text  (GEOS-Zeichensatz: 0x9A o-Umlaut, 0x9F u-Umlaut, 0xA9 Copyright)
+info_tab:
+%ifdef LANG_EN
+ db 12
+ dw 6
+ db 'Calculator',0
+%else
+ db 12
+ dw 6
+ db 'Rechner',0
+%endif
+ db 12
+ dw 24
+ db 'Version 1.1',0
+ db 1                             ; Logo 72x72, kein Text
+ dw 46
+%ifdef LANG_EN
+ db 10
+ dw 126
+ db 'Basic, Scientific, Convert',0
+ db 10
+ dw 140
+ db 'Own arithmetic with 64-bit mantissa',0
+ db 10
+ dw 154
+ db 'no math coprocessor needed',0
+%else
+ db 10
+ dw 126
+ db 'Standard, Wissenschaftlich, Umrechnen',0
+ db 10
+ dw 140
+ db 'Eigenes Rechenwerk mit 64-Bit-Mantisse',0
+ db 10
+ dw 154
+ db 'ohne Rechen-Koprozessor',0
+%endif
+ db 12
+ dw 176
+ db '2026 ',0xA9,' by M',0x9A,'llerjaner',0
+ db 12
+ dw 194
+ db 'Johannes M',0x9A,'ller, Syhra',0
+%ifdef LANG_EN
+ db 10
+ dw 214
+ db 'Apache License 2.0',0
+%else
+ db 10
+ dw 214
+ db 'Apache-Lizenz 2.0',0
+%endif
+ db 0
+
 
 ; ============================================================ Vis-Objekt
 ; Eintritt: DS = Objektblock, ES = dgroup. Danach DS = ES = Zustandsblock.
@@ -313,7 +611,6 @@ menu_conv:
  mov al,2
 set_mode:
  mov [S_MODE],al
- mov byte [S_PANEL],0
  ; laufende Eingabe auf die neue Stellenzahl kürzen
  call finalize
  call redraw_full
@@ -325,11 +622,6 @@ menu_copy:
 menu_clear:
  VIS_ENTER
  call clear_all
- call redraw_full
- jmp vis_ret
-menu_info:
- VIS_ENTER
- mov byte [S_PANEL],1
  call redraw_full
  jmp vis_ret
 menu_col16:
@@ -347,9 +639,6 @@ menu_rgb:
 ; CL = Zeichen, CH = Zeichensatz (FFh Steuertasten), DL = Flags (Bit 0 Loslassen)
 vis_kbd_char:
  VIS_ENTER
- mov [S_LKCX],cx
- mov [S_LKDX],dx
- mov [S_LKBP],bp
  test dl,0x81
  jnz .pass
  cmp ch,0xff
@@ -432,12 +721,6 @@ vis_kbd_char:
 ; ------------------------------------------------------------ Maus
 vis_start_select:
  VIS_ENTER
- cmp byte [S_PANEL],0
- je .hit
- mov byte [S_PANEL],0
- call redraw_full
- jmp .done
-.hit:
  call layout_ptr                 ; CS:SI = Tabelle
  mov cl,[cs:si]
  xor ch,ch
@@ -508,12 +791,6 @@ layout_ptr:
 
 ; Taste AL: kurz gedrückt zeigen, ausführen, neu zeichnen
 press_key:
- cmp byte [S_PANEL],0
- je .go
- mov byte [S_PANEL],0
- call redraw_full
- ret
-.go:
  push ax
  mov [S_PRESS],al
  call find_key
@@ -1681,17 +1958,11 @@ redraw_full:
 redraw_dyn:
  call begin_direct
  jc .d
- cmp byte [S_PANEL],0
- jne .all
  call paint_display
  call paint_dyn_keys
  call paint_panel
  call end_direct
 .d:
- ret
-.all:
- call paint_all
- call end_direct
  ret
 
 paint_all:
@@ -1715,10 +1986,6 @@ paint_all:
  mov cx,CANVAS_W
  mov dx,CANVAS_H
  call g_rect
- cmp byte [S_PANEL],0
- je .calc
- jmp paint_info
-.calc:
  call paint_display
  call paint_keys
  jmp paint_panel
@@ -2478,6 +2745,10 @@ make_display:
  jcxz .end
 .o:
  lodsb
+ cmp al,','                      ; intern immer Komma
+ jne .o2
+ mov al,DEC_CH
+.o2:
  stosb
  or dx,dx
  jz .n
@@ -2495,7 +2766,7 @@ make_display:
  or dx,dx
  pop dx
  jnz .n
- mov al,'.'
+ mov al,GRP_CH
  stosb
 .n:
  loop .o
@@ -3008,110 +3279,6 @@ paint_conv:
 .d:
  ret
 
-; ------------------------------------------------------------ Info
-paint_info:
- mov al,CL_WHITE
- call g_textcol
- mov dx,22
- call g_font
- mov si,info_title
- call zstr_cs
- mov ax,24
- mov bx,18
- call g_text
- mov dx,13
- call g_font
- mov si,info_lines
- mov bx,62
-.l:
- cmp byte [cs:si],0
- je .d
- push bx
- call zstr_cs_keep
- pop bx
- push si
- mov si,LSTR
- mov ax,24
- call g_text
- pop si
- add bx,22
- jmp .l
-.d:
- ; letzte Taste: CX DX BP als Hex
- push bx
- mov si,txt_lastkey
- call zstr_cs
- mov di,LSTR
- add di,cx
- mov ax,[S_LKCX]
- call put_hex4
- mov al,' '
- stosb
- mov ax,[S_LKDX]
- call put_hex4
- mov al,' '
- stosb
- mov ax,[S_LKBP]
- call put_hex4
- mov cx,di
- sub cx,LSTR
- mov si,LSTR
- pop bx
- mov ax,24
- call g_text
- mov al,CL_OP
- call g_textcol
- mov si,info_hint
- call zstr_cs
- mov ax,24
- mov bx,236
- jmp g_text
-; AX als 4 Hexziffern nach ES:DI
-put_hex4:
- push cx
- push dx
- mov dx,ax
- mov cx,4
-.l:
- push cx
- mov cl,4
- rol dx,cl
- pop cx
- mov al,dl
- and al,0x0f
- add al,'0'
- cmp al,'9'
- jbe .o
- add al,7
-.o:
- stosb
- loop .l
- pop dx
- pop cx
- ret
-
-; wie zstr_cs, SI zeigt danach hinter die Null
-zstr_cs_keep:
- call zstr_cs_n
- ret
-zstr_cs_n:
- push ax
- push di
- mov di,LSTR
- xor cx,cx
-.l:
- mov al,[cs:si]
- inc si
- or al,al
- jz .d
- stosb
- inc cx
- jmp .l
-.d:
- pop di
- pop ax
- ret
-
 ; ============================================================ Tabellen
 ; logische Farben: 16-Farben-Index, R, G, B
 col_tab:
@@ -3171,7 +3338,7 @@ l_6: db '6',0
 l_7: db '7',0
 l_8: db '8',0
 l_9: db '9',0
-l_comma: db ',',0
+l_comma: db DEC_CH,0
 l_mul: db 1,0
 l_div: db 2,0
 l_sub: db 3,0
@@ -3206,7 +3373,11 @@ l_tan: db 'tan',0
 l_e: db 'e',0
 l_ee: db 'EE',0
 lbl_rad: db 'Rad',0
+%ifdef LANG_EN
+lbl_grad: db 'Deg',0
+%else
 lbl_grad: db 'Grad',0
+%endif
 l_sinh: db 'sinh',0
 l_cosh: db 'cosh',0
 l_tanh: db 'tanh',0
@@ -3215,7 +3386,11 @@ l_rand: db 'Rand',0
 l_bs: db '<',0
 l_lt: db '<',0
 l_gt: db '>',0
+%ifdef LANG_EN
+l_swap: db 'Swap',0
+%else
 l_swap: db 'Tauschen',0
+%endif
 l2_yx: db 'y^x',0
 l2_2x: db '2^x',0
 l2_logy: db 'log_y',0
@@ -3247,6 +3422,18 @@ ctrl_map:
  db 0x2f,K_DIV                   ; Ziffernblock geteilt (FF2Fh, gemessen)
  db 0
 
+%ifdef LANG_EN
+txt_error: db 'Error'
+txt_error_end:
+txt_rad: db 'Rad'
+txt_m: db 'M'
+txt_hist: db 'History',0
+txt_nohist: db 'Results appear here.',0
+txt_conv: db 'Convert',0
+txt_from: db 'From',0
+txt_to: db 'To',0
+clip_name: db 'Calculator',0
+%else
 txt_error: db 'Fehler'
 txt_error_end:
 txt_rad: db 'Rad'
@@ -3257,20 +3444,11 @@ txt_conv: db 'Umrechnen',0
 txt_from: db 'Von',0
 txt_to: db 'Nach',0
 clip_name: db 'Rechner',0
-info_title: db 'Rechner 1.0',0
-info_lines:
- db 'f',0x9f,'r GeoWorks 1.2 (Ensemble 1.2)',0
- db 'Standard, Wissenschaftlich und Umrechnen',0
- db 'Eigenes Rechenwerk mit 64-Bit-Mantisse,',0
- db 'kein Rechen-Koprozessor n',0x9a,'tig.',0
- db '2026 (c) Johannes M',0x9a,'ller, Syhra',0
- db 'Apache-Lizenz 2.0',0
- db 'Build: 20261201-8',0
- db 0
-txt_lastkey: db 'Letzte Taste: ',0
-info_hint: db 'Taste oder Mausklick: zur',0x9f,'ck zum Rechner',0
+%endif
 
 %include "consts.inc"
 %include "layout.inc"
 %include "g1clip.inc"
+%include "berkwidth.inc"
+%include "logo.inc"
 G1_FINISH

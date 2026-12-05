@@ -22,5 +22,7 @@ t_fdiv: call fdiv
 t_generic: call bp
 done: hlt
 %include "fmath.inc"
+%define DEC_CH ','
+%define GRP_CH '.'
 %include "fmt.inc"
 %include "consts.inc"

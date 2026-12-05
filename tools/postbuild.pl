@@ -7,8 +7,27 @@ use PCGEOS::Geos1::Writer qw(build_geode);
 use PCGEOS::Ensemble12::Objects qw(object_block text_moniker SAME_BLOCK);
 use File::Basename qw(dirname);
 
-my ($in, $out, $icon_dir, $w, $h) = @ARGV;
-die "usage: postbuild.pl input.geo output.geo icon_dir width height\n" unless $h;
+my ($in, $out, $icon_dir, $w, $h, $lang) = @ARGV;
+die "usage: postbuild.pl input.geo output.geo icon_dir width height [de|en]\n" unless $h;
+$lang //= 'de';
+# Sichtbare Texte der Menues und Dialoge (GEOS-Zeichensatz: \x9a o-Umlaut,
+# \x9f u-Umlaut, \xa7 sz). Mnemonic = Stelle des unterstrichenen Buchstabens.
+my %T = $lang eq 'en' ? (
+    edit=>'Edit', copy=>'Copy', clear=>'Clear All (AC)', clear_mn=>1,
+    view=>'View', std=>'Basic', sci=>'Scientific', conv=>'Convert', conv_mn=>3,
+    col16=>'16 Colors', col16_mn=>3, rgb=>'True Color (RGB)',
+    help=>'Help', helpitem=>'Calculator Help', up=>'Page Up', down=>'Page Down',
+    close=>'Close', info=>'About Calculator',
+) : (
+    edit=>'Bearbeiten', copy=>'Kopieren', clear=>"Alles l\x9aschen (AC)", clear_mn=>0,
+    view=>'Ansicht', std=>'Standard', sci=>'Wissenschaftlich', conv=>'Umrechnen', conv_mn=>0,
+    col16=>'16 Farben', col16_mn=>3, rgb=>'Echtfarben (RGB)',
+    help=>'Hilfe', helpitem=>'Hilfe zum Rechner', up=>'Seite hoch', down=>'Seite runter',
+    close=>"Schlie\xa7en", info=>"Info \x9fber Rechner",
+);
+# Info-Dialog: Groesse der Zeichenflaeche - muss zu INFO_W/INFO_H in
+# app/rechner.nasm passen.
+my ($info_w,$info_h)=(264,232);
 sub slurp { open my $f, '<:raw', $_[0] or die "$_[0]: $!"; local $/; <$f> }
 sub set16 { my ($r,$at,$v)=@_; substr($$r,$at,2)=pack('v',$v) }
 sub base {
@@ -25,7 +44,7 @@ my @res = map {{ data=>$_->{data}, flags=>$_->{flags},
 die "expected the 5 ensemble12 resources\n" unless @res == 5;
 
 my $nm = ord(substr($res[1]{data},0x46,1));
-die "process methods overlap the application data\n" if 0x52+6*$nm > 0xC0;
+die "process methods overlap the application data\n" if 0x52+6*$nm > 0xAC;
 my $code = $res[2]{data};
 my $vt = index($code,'G1VISCLS');
 die "G1VISCLS table missing\n" if $vt < 0;
@@ -55,10 +74,11 @@ set16(\$primary,0x1c,0x22); set16(\$primary,0x1e,0x80);
 # Fenstergröße beim Start passend zum Inhalt (Fenster-Hint 7,2 wie in Schnecke).
 my $primary_hints=0xa4;
 my $mkview=sub {
-    my $sib=shift;
+    my ($sib,$vw,$vh)=@_;
+    $vw//=$w; $vh//=$h;
     my $v=base(75,sibling=>$sib); $v.="\0" x (71-length($v));
-    my %f=(0x20=>1,0x24=>1,0x2a=>15,0x2e=>0x8000,0x32=>$w,0x34=>$h,
-      0x36=>$w,0x38=>$h,0x3a=>10,0x3c=>10,0x3e=>20,0x40=>15,0x44=>0x1000);
+    my %f=(0x20=>1,0x24=>1,0x2a=>15,0x2e=>0x8000,0x32=>$vw,0x34=>$vh,
+      0x36=>$vw,0x38=>$vh,0x3a=>10,0x3c=>10,0x3e=>20,0x40=>15,0x44=>0x1000);
     set16(\$v,$_,$f{$_}) for keys %f;
     substr($v,0x46,1)=pack('C',1);
     return $v;
@@ -71,21 +91,26 @@ my $check=object_block(3,{
 die "interface block differs from the SDK output\n" unless $check eq $res[3]{data};
 set16(\$primary,0x18,$primary_hints);
 
-# Menüs: Bearbeiten, Ansicht, Hilfe (wie Zeichensatz Tabelle / GeoZeit).
+# Menüs: Datei (Info), Bearbeiten, Ansicht, Hilfe.
 my ($editmenu,$editmenu_m,$editmenu_hints)=(0x2a,0x2c,0x2e);
-my @edit_items=(['Kopieren',0x0c13,0],["Alles l\x9aschen (AC)",0x0c14,0]);
+my @edit_items=([$T{copy},0x0c13,0],[$T{clear},0x0c14,$T{clear_mn}]);
 my @edit_chunks=map { [0x30+$_*4,0x32+$_*4] } 0..$#edit_items;
 my ($viewmenu,$viewmenu_m,$viewmenu_hints)=(0x40,0x42,0x44);
-my @view_items=(['Standard',0x0c10,0],['Wissenschaftlich',0x0c11,0],['Umrechnen',0x0c12,0],
-                ['16 Farben',0x0c16,3],['Echtfarben (RGB)',0x0c17,0]);
+my @view_items=([$T{std},0x0c10,0],[$T{sci},0x0c11,0],[$T{conv},0x0c12,$T{conv_mn}],
+                [$T{col16},0x0c16,$T{col16_mn}],[$T{rgb},0x0c17,0]);
 my @view_chunks=map { [0x46+$_*4,0x48+$_*4] } 0..$#view_items;
-# Hilfe-Menü und Hilfefenster wie in GeoZeit; dazu ein Info-Eintrag.
+# Hilfe-Menü und Hilfefenster wie in GeoZeit.
 my ($hm,$hm_m,$hm_hints,$ht,$ht_m)=(0x76,0x78,0x7a,0x7c,0x7e);
 my %H=(dlgh=>0x80,text=>0x82,texth=>0x84,txt=>0x86,crun=>0x88,cel=>0x8a,prun=>0x8c,pel=>0x8e,
        bar=>0x90,barh=>0x92,up=>0x94,upm=>0x96,dn=>0x98,dnm=>0x9a,cl=>0x9c,clm=>0x9e);
+# Datei-Menue mit "Info ueber Rechner" und der Info-Dialog wie in
+# BeispielApp 2.4 (geoworks-1-Beispiel/tools/postbuild.pl).
 my ($info,$info_m)=(0xa0,0xa2);
+my %I=(fm=>0xa6,fm_h=>0xa8,grp=>0xaa,dlg=>0xac,dlg_m=>0xae,dlg_h=>0xb0,
+       iview=>0xb2,bar=>0xb4,bar_h=>0xb6,ok=>0xb8,ok_m=>0xba,ok_h=>0xbc);
+my $last_chunk=0xbc;   # D_DLG in app/rechner.nasm = $I{dlg}
 my $help_dir=dirname($out);
-my $view=$mkview->([$editmenu,SAME_BLOCK]);
+my $view=$mkview->([$I{fm},SAME_BLOCK]);
 set16(\$view,0x2e,0x8000);
 set16(\$view,0x42,0x22);
 set16(\$view,0x44,0x1000|$vis_res);
@@ -98,10 +123,10 @@ my %chunks=(
     $title_h=>[text_moniker($g->{long_name}),2],
     $view_h=>[$view,7],
     $editmenu=>[base(80,sibling=>[$viewmenu,SAME_BLOCK],child=>[$edit_chunks[0][0],SAME_BLOCK],moniker=>$editmenu_m,hints=>$editmenu_hints).pack('C',2),3],
-    $editmenu_m=>[moniker('Bearbeiten',0),2],
+    $editmenu_m=>[moniker($T{edit},0),2],
     $editmenu_hints=>[pack('vv',0x4005,4),2],
     $viewmenu=>[base(80,sibling=>[$hm,SAME_BLOCK],child=>[$view_chunks[0][0],SAME_BLOCK],moniker=>$viewmenu_m,hints=>$viewmenu_hints).pack('C',2),3],
-    $viewmenu_m=>[moniker('Ansicht',0),2],
+    $viewmenu_m=>[moniker($T{view},0),2],
     $viewmenu_hints=>[pack('vv',0x4005,4),2]
 );
 for my $set ([\@edit_items,\@edit_chunks,$editmenu],[\@view_items,\@view_chunks,$viewmenu]) {
@@ -115,11 +140,11 @@ for my $set ([\@edit_items,\@edit_chunks,$editmenu],[\@view_items,\@view_chunks,
         $chunks{$mh}=[moniker($label,$mnemonic),2];
     }
 }
-$chunks{$hm}=[base(80,sibling=>[$primary_h|1,SAME_BLOCK],child=>[$ht,SAME_BLOCK],moniker=>$hm_m,hints=>$hm_hints).pack('C',2),3];
-$chunks{$hm_m}=[moniker('Hilfe',0),2];
+$chunks{$hm}=[base(80,sibling=>[$I{grp},SAME_BLOCK],child=>[$ht,SAME_BLOCK],moniker=>$hm_m,hints=>$hm_hints).pack('C',2),3];
+$chunks{$hm_m}=[moniker($T{help},0),2];
 $chunks{$hm_hints}=[pack('vv',0x4005,4),2];
-$chunks{$ht}=[base(80,sibling=>[$info,SAME_BLOCK],child=>[$H{text},SAME_BLOCK],moniker=>$ht_m,hints=>$H{dlgh}).pack('C',0x42),3];
-$chunks{$ht_m}=[moniker('Hilfe zum Rechner',0),2];
+$chunks{$ht}=[base(80,sibling=>[$hm|1,SAME_BLOCK],child=>[$H{text},SAME_BLOCK],moniker=>$ht_m,hints=>$H{dlgh}).pack('C',0x42),3];
+$chunks{$ht_m}=[moniker($T{helpitem},0),2];
 $chunks{$H{dlgh}}=[pack('v8',0x4041,0x10,0x10c7,0x1081,0,0,0x8300,0x8300),2];
 $chunks{$H{text}}=[base(85,sibling=>[$H{bar},SAME_BLOCK],hints=>$H{texth}).pack('v10',$H{txt},$H{crun},$H{prun},0,0,0x00c2,0xffff,0,0x01c0,16).pack('CC',0x22,0xc2),3];
 $chunks{$H{texth}}=[pack('v4',0x4200,8,0x600f,0),2];
@@ -127,18 +152,34 @@ $chunks{$H{$_}}=[slurp("$help_dir/help_$_.bin"),2] for qw(txt crun cel prun pel)
 $chunks{$H{bar}}=[base(80,sibling=>[$ht|1,SAME_BLOCK],child=>[$H{up},SAME_BLOCK],hints=>$H{barh}).pack('C',0x82),3];
 $chunks{$H{barh}}=[pack('vv',0x4042,4),2];
 $chunks{$H{up}}=[base(68,sibling=>[$H{dn},SAME_BLOCK],moniker=>$H{upm}).pack('vvv',$H{text},SAME_BLOCK,0x226b),3];
-$chunks{$H{upm}}=[moniker('Seite hoch',0xff),2];
+$chunks{$H{upm}}=[moniker($T{up},0xff),2];
 $chunks{$H{dn}}=[base(68,sibling=>[$H{cl},SAME_BLOCK],moniker=>$H{dnm}).pack('vvv',$H{text},SAME_BLOCK,0x226c),3];
-$chunks{$H{dnm}}=[moniker('Seite runter',0xff),2];
+$chunks{$H{dnm}}=[moniker($T{down},0xff),2];
 $chunks{$H{cl}}=[base(68,sibling=>[$H{bar}|1,SAME_BLOCK],moniker=>$H{clm},states=>0xc080).pack('vvv',0,0,0),3];
-$chunks{$H{clm}}=[moniker("Schlie\xa7en",0xff),2];
-$chunks{$info}=[base(68,sibling=>[$hm|1,SAME_BLOCK],moniker=>$info_m,states=>0xc004).pack('vvv',0x22,0x1000|$vis_res,0x0c15),7];
-$chunks{$info_m}=[moniker('Info',0),2];
+$chunks{$H{clm}}=[moniker($T{close},0xff),2];
+# Datei-Menue (Hint 0x4047: Motif-Dateimenue; "Beenden" setzt die UI selbst dazu)
+$chunks{$I{fm}}=[base(80,sibling=>[$editmenu,SAME_BLOCK],child=>[$info,SAME_BLOCK],hints=>$I{fm_h}).pack('C',2),3];
+$chunks{$I{fm_h}}=[pack('v8',0x4005,4,0x4047,4,0x4006,4,0x4007,4),2];
+$chunks{$info}=[base(68,sibling=>[$I{fm}|1,SAME_BLOCK],moniker=>$info_m,states=>0xc004).pack('vvv',0,0x1000,0x0c03),7];
+$chunks{$info_m}=[moniker($T{info},0),2];
+# Info-Dialog: GenSummons in unsichtbarer Gruppe; darin die GenView (Ausgabe =
+# Prozess, er zeichnet Text und Logo) und die Antwortleiste mit "OK"
+# (Standardknopf; Moniker-Byte 0xFE = Abbrechen-Knopf: ESC loest ihn aus).
+$chunks{$I{grp}}=[base(80,sibling=>[$primary_h|1,SAME_BLOCK],child=>[$I{dlg},SAME_BLOCK]).pack('C',0x0c),3];
+$chunks{$I{dlg}}=[base(84,sibling=>[$I{grp}|1,SAME_BLOCK],child=>[$I{iview},SAME_BLOCK],moniker=>$I{dlg_m},hints=>$I{dlg_h}).pack('C12',0x62,(0)x10,0x80),3];
+$chunks{$I{dlg_m}}=[moniker($T{info},0xff),2];
+$chunks{$I{dlg_h}}=[pack('v4',0x401d,4,0x402a,4),2];
+$chunks{$I{iview}}=[$mkview->([$I{bar},SAME_BLOCK],$info_w,$info_h),7];
+$chunks{$I{bar}}=[base(80,sibling=>[$I{dlg}|1,SAME_BLOCK],child=>[$I{ok},SAME_BLOCK],hints=>$I{bar_h}).pack('C',0x02),3];
+$chunks{$I{bar_h}}=[pack('vv',0x4042,4),2];
+$chunks{$I{ok}}=[base(68,sibling=>[$I{bar}|1,SAME_BLOCK],moniker=>$I{ok_m},accel=>0x0f1b,hints=>$I{ok_h},states=>0xc080).pack('vvv',0,0x1000,0x0c04),7];
+$chunks{$I{ok_m}}=[moniker('OK',0xfe),2];
+$chunks{$I{ok_h}}=[pack('vv',0x4003,4),2];
 $chunks{$primary_hints}=[pack('v2',0x4041,8).pack('v2',7,2),2];
 die "edit menu chunks overlap the view menu\n" if $edit_chunks[-1][1]>=$viewmenu;
 die "view menu chunks overlap the help menu\n" if $view_chunks[-1][1]>=$hm;
 $chunks{$view_h}[0]=$view;
-my $chunk_count=($primary_hints+2-0x20)/2;
+my $chunk_count=($last_chunk+2-0x20)/2;
 $chunk_count++ if $chunk_count%2;
 $res[3]{data}=object_block(3,\%chunks,$chunk_count);
 

@@ -56,3 +56,27 @@ CATEGORIES = [
         U('rad', 'Radiant', '1'),
         U('gon', 'Gon', '0.015707963267948966192313216916397514420985846996876')]},
 ]
+
+# Englische Namen (Calculator). Schlüssel: Kategorie bzw. Kategorie.Einheit;
+# fehlende Einheiten behalten ihren Namen (m^2, km/h, psi ...).
+EN_NAMES = {
+    'len': 'Length', 'len.mm': 'Millimeter', 'len.cm': 'Centimeter', 'len.m': 'Meter',
+    'len.km': 'Kilometer', 'len.in': 'Inch (in)', 'len.ft': 'Foot (ft)', 'len.mi': 'Mile',
+    'len.sm': 'Nautical mile',
+    'area': 'Area', 'area.a': 'Are', 'area.ha': 'Hectare', 'area.ft2': 'Square foot',
+    'area.mi2': 'Square mile',
+    'vol': 'Volume', 'vol.ml': 'Milliliter', 'vol.l': 'Liter', 'vol.cup': 'Cup (US)',
+    'vol.galus': 'Gallon (US)', 'vol.galuk': 'Gallon (UK)', 'vol.ft3': 'Cubic foot',
+    'vol.bbl': 'Barrel (oil)',
+    'mass': 'Weight', 'mass.mg': 'Milligram', 'mass.g': 'Gram', 'mass.kg': 'Kilogram',
+    'mass.t': 'Tonne', 'mass.oz': 'Ounce', 'mass.lb': 'Pound (lb)', 'mass.ztr': 'Zentner (50 kg)',
+    'temp': 'Temperature',
+    'speed': 'Speed', 'speed.kn': 'Knot',
+    'time': 'Time', 'time.ms': 'Millisecond', 'time.s': 'Second', 'time.min': 'Minute',
+    'time.h': 'Hour', 'time.d': 'Day', 'time.wk': 'Week', 'time.yr': 'Year (365 d)',
+    'data': 'Data',
+    'energy': 'Energy', 'energy.cal': 'Calorie', 'energy.kcal': 'Kilocalorie',
+    'energy.wh': 'Watt-hour', 'energy.kwh': 'Kilowatt-hour',
+    'press': 'Pressure', 'press.hpa': 'Hectopascal', 'press.atm': 'Atmosphere',
+    'angle': 'Angle', 'angle.deg': 'Degree', 'angle.rad': 'Radian', 'angle.gon': 'Gradian',
+}

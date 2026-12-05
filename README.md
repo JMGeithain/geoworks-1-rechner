@@ -1,4 +1,4 @@
-# Rechner für GeoWorks 1
+# Rechner für GeoWorks 1 – Version 1.1
 
 Taschenrechner für GeoWorks / Ensemble 1.2 (Kernel 622.3, UI 693.0) nach dem
 Vorbild des iPhone-Rechners: runde Tasten, große Anzeige, orange Rechenzeichen.
@@ -11,15 +11,34 @@ Hilfefenster wie in GeoZeit).
 ![Wissenschaftlich](bilder/02-wissenschaftlich.png)
 ![Umrechnen](bilder/03-umrechnen.png)
 
+![Info über Rechner](bilder/04-info.png)
+![About Calculator](bilder/05-about-en.png)
+
 *Aufnahmen aus GeoWorks 1.28 (DOSBox).*
+
+## Neu in 1.1
+
+- **Datei ▸ Info über Rechner**: das Info-Fenster aus der BeispielApp 2.4
+  (echter Dialog, zentrierter Text, JME-Logo, OK-Knopf; Esc oder Enter
+  schließen). Es zeigt Name, Version, die drei Ansichten, das Rechenwerk,
+  Copyright und Lizenz. Die alte Info-Seite im Rechnerfeld entfällt, das
+  Hilfe-Menü enthält nur noch „Hilfe zum Rechner“.
+- **Englische Ausgabe „Calculator“** (`CALCULAT.GEO`, Token `RCHE`): Menüs,
+  Dialoge, Hilfe, Einheitennamen und englische Schreibweise `1,234,567.89`.
+  Beide Ausgaben können nebeneinander installiert sein.
+
+![Calculator (englisch), Ansicht Convert](bilder/06-calculator-en.png)
 
 ## Installation
 
 1. GeoWorks sauber beenden.
-2. [`release/RECHNER.GEO`](release/RECHNER.GEO) nach `GEOWORKS/WORLD` kopieren.
-3. GeoWorks starten und im GeoManager **Rechner** öffnen.
+2. [`release/RECHNER.GEO`](release/RECHNER.GEO) (deutsch) bzw.
+   [`release/CALCULAT.GEO`](release/CALCULAT.GEO) (englisch) nach
+   `GEOWORKS/WORLD` kopieren.
+3. GeoWorks starten und im GeoManager **Rechner** bzw. **Calculator** öffnen.
 
-Token `RECH`, Geode-Name `rechner`. Das Rechnerfeld ist 420 × 280 Punkte groß
+Deutsch: Token `RECH`, Geode-Name `rechner`. Englisch: Token `RCHE`,
+Geode-Name `calculat`. Das Rechnerfeld ist 420 × 280 Punkte groß
 und passt damit auch auf VGA (640 × 480); das Fenster startet passend zum
 Inhalt (Fenster-Hint 7,2 wie bei Schnecke).
 
@@ -49,7 +68,8 @@ Inhalt (Fenster-Hint 7,2 wie bei Schnecke).
 - Wiederholtes = wiederholt die letzte Rechnung; `2 + =` ergibt 4.
 - `%`: nach + oder − Prozent vom ersten Wert (200 + 10 % = 220), sonst /100.
 - Anzeige mit 9 Stellen (Standard/Umrechnen) bzw. 14 Stellen
-  (Wissenschaftlich), deutsche Schreibweise `1.234.567,89`, sehr große und
+  (Wissenschaftlich), deutsche Schreibweise `1.234.567,89` (englische
+  Ausgabe `1,234,567.89`), sehr große und
   kleine Zahlen als `6,02e23`. Die Schrift wird bei langen Zahlen kleiner.
 - Fehler (Teilen durch 0, tan 90°, ln 0 …) zeigen **Fehler**.
 - Bearbeiten ▸ Kopieren legt die Anzeige in die Zwischenablage
@@ -93,15 +113,21 @@ Im 8086-Emulator (Unicorn) mit dem echten Code, Kernelaufrufe als Attrappe:
 Echtfarben und 16 Farben (auch VGA und EGA), Zwischenablage, Tastatur und
 Ziffernblock. Der Ziffernblock wird über den Scancode erkannt; ohne NumLock
 gehen alle Ziffern außer 3, 5 und 9 sowie dem Komma (die Bild-Tasten und die
-mittlere 5 erreichen den Rechner nicht). Die Info-Seite zeigt die zuletzt
-gedrückte Taste (CX DX BP).
+mittlere 5 erreichen den Rechner nicht). Version 1.1: Info-Dialog (OK, Esc,
+Enter), danach weiter alle Ansichten; englische Ausgabe mit Menüs, Hilfe,
+Umrechnen und Zahlenschreibweise.
 
 ## Bauen
 
 ```sh
-SDK=/pfad/zu/pcgeos-1-sdk-v2 ./build.sh      # -> out/RECHNER.GEO
+SDK=/pfad/zu/pcgeos-1-sdk-v2 ./build.sh      # -> out/RECHNER.GEO und out/en/CALCULAT.GEO
 SDK=/pfad/zu/pcgeos-1-sdk-v2 test/run_tests.sh
 ```
+
+`build.sh` baut beide Sprachen: die englische Ausgabe entsteht aus denselben
+Quellen mit `%define LANG_EN` (`app/lang.inc`), englischen Texten in
+`tools/postbuild.pl`, `tools/units.py` (`EN_NAMES`) und `tools/help_en.txt`.
+Das Logo im Info-Dialog erzeugt `tools/make_logo.py` (aus der BeispielApp).
 
 Python 3 mit `mpmath`, `matplotlib`, `pillow`; für die Tests `unicorn`.
 

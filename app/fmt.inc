@@ -127,7 +127,7 @@ ftoa:
  jge .fixed2
  mov al,'0'
  stosb
- mov al,','
+ mov al,DEC_CH
  stosb
  mov cx,[F_E]
  neg cx
@@ -161,7 +161,7 @@ ftoa:
  or dx,dx
  pop dx
  jnz .ip
- mov al,'.'
+ mov al,GRP_CH
  stosb
  jmp .ip
 .ipd:
@@ -170,7 +170,7 @@ ftoa:
  dec cx                          ; Nachkommaziffern
  call .strip
  jcxz .end
- mov al,','
+ mov al,DEC_CH
  stosb
  rep movsb
  jmp .end
@@ -183,7 +183,7 @@ ftoa:
  dec cx
  call .strip
  jcxz .noc
- mov al,','
+ mov al,DEC_CH
  stosb
  rep movsb
 .noc:

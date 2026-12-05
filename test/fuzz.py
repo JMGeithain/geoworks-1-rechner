@@ -28,7 +28,7 @@ for trial in range(12):
             ch = random.choice(b'0123456789+-*/=,.%()^!enpsctlgwqrz\r\x1b\x08')
             far(a, 'vis_kbd_char', cx=ch, dx=0)
         d = a.display()
-    far(a, 'menu_info'); far(a, 'vis_kbd_char', cx=ord('1'), dx=0)
+    far(a, 'menu_std'); far(a, 'vis_kbd_char', cx=ord('1'), dx=0)
     a.paint()
     far(a, 'vis_draw', bp=0x77)
     print('Lauf', trial, 'ok, Anzeige', d)
