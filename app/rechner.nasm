@@ -439,7 +439,7 @@ info_tab:
 %endif
  db 12
  dw 24
- db 'Version 1.1',0
+ db 'Version 1.2',0
  db 1                             ; Logo 72x72, kein Text
  dw 46
 %ifdef LANG_EN

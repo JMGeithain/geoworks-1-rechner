@@ -3,6 +3,7 @@
 # einer Aufzaehlung, "S " hervorgehobene Zeile, leere Zeile = Absatzende.
 S Zum Blättern in dieser Hilfe…
 B Die Bildlaufleiste rechts benutzen oder die Knöpfe Seite hoch und Seite runter unten im Fenster.
+B Schließen oder die Esc-Taste schließt die Hilfe.
 
 H ÜBERSICHT
 T Der Rechner sieht aus und rechnet wie der Rechner des iPhone. Es gibt

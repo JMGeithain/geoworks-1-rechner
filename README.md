@@ -16,6 +16,11 @@ Hilfefenster wie in GeoZeit).
 
 *Aufnahmen aus GeoWorks 1.28 (DOSBox).*
 
+## Neu in 1.2
+
+- Das Hilfefenster schließt jetzt auch mit **Esc** (Schließen ist der
+  Abbrechen-Knopf des Fensters, wie OK im Info-Dialog).
+
 ## Neu in 1.1
 
 - **Datei ▸ Info über Rechner**: das Info-Fenster aus der BeispielApp 2.4

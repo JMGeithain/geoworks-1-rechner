@@ -3,6 +3,7 @@
 # of a bullet, "S " highlighted line, empty line = end of paragraph.
 S To scroll through this help…
 B Use the scroll bar on the right or the Page Up and Page Down buttons at the bottom of the window.
+B Close or the Esc key closes the help.
 
 H OVERVIEW
 T The Calculator looks and works like the iPhone calculator. There are

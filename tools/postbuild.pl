@@ -155,8 +155,10 @@ $chunks{$H{up}}=[base(68,sibling=>[$H{dn},SAME_BLOCK],moniker=>$H{upm}).pack('vv
 $chunks{$H{upm}}=[moniker($T{up},0xff),2];
 $chunks{$H{dn}}=[base(68,sibling=>[$H{cl},SAME_BLOCK],moniker=>$H{dnm}).pack('vvv',$H{text},SAME_BLOCK,0x226c),3];
 $chunks{$H{dnm}}=[moniker($T{down},0xff),2];
-$chunks{$H{cl}}=[base(68,sibling=>[$H{bar}|1,SAME_BLOCK],moniker=>$H{clm},states=>0xc080).pack('vvv',0,0,0),3];
-$chunks{$H{clm}}=[moniker($T{close},0xff),2];
+# Schliessen: Abbrechen-Knopf (Moniker-Byte 0xFE) mit Esc als Tastenkuerzel,
+# wie der OK-Knopf im Info-Dialog - Esc schliesst das Hilfefenster.
+$chunks{$H{cl}}=[base(68,sibling=>[$H{bar}|1,SAME_BLOCK],moniker=>$H{clm},accel=>0x0f1b,states=>0xc080).pack('vvv',0,0,0),3];
+$chunks{$H{clm}}=[moniker($T{close},0xfe),2];
 # Datei-Menue (Hint 0x4047: Motif-Dateimenue; "Beenden" setzt die UI selbst dazu)
 $chunks{$I{fm}}=[base(80,sibling=>[$editmenu,SAME_BLOCK],child=>[$info,SAME_BLOCK],hints=>$I{fm_h}).pack('C',2),3];
 $chunks{$I{fm_h}}=[pack('v8',0x4005,4,0x4047,4,0x4006,4,0x4007,4),2];
