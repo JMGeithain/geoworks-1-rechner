@@ -1,4 +1,4 @@
-# Rechner für GeoWorks 1 – Version 1.1
+# Rechner für GeoWorks 1 – Version 1.3
 
 Taschenrechner für GeoWorks / Ensemble 1.2 (Kernel 622.3, UI 693.0) nach dem
 Vorbild des iPhone-Rechners: runde Tasten, große Anzeige, orange Rechenzeichen.
@@ -15,6 +15,19 @@ Hilfefenster wie in GeoZeit).
 ![About Calculator](bilder/05-about-en.png)
 
 *Aufnahmen aus GeoWorks 1.28 (DOSBox).*
+
+## Neu in 1.3
+
+- **Vergrößerbar bis Vollbild:** Die Ansicht wächst mit dem Fenster
+  (maximiert = ganzer Bildschirm). Das 420 x 280 große Rechnerfeld wird
+  unverzerrt auf die Fenstergröße skaliert (`GrApplyScale`) und mittig
+  gesetzt, der Rest wird grau aufgefüllt. Schrift, Tasten und Zeichen
+  wachsen mit; die runden Tasten werden in voller Bildschirmauflösung
+  gezeichnet und bleiben dadurch auch groß rund. Mausklicks werden auf das
+  Feld zurückgerechnet. Nach einer Größenänderung zeichnet der Rechner das
+  ganze Feld neu.
+
+![Rechner bildschirmfüllend (GeoWorks 1.28, 640 x 480)](bilder/07-vollbild.png)
 
 ## Neu in 1.2
 
@@ -45,7 +58,8 @@ Hilfefenster wie in GeoZeit).
 Deutsch: Token `RECH`, Geode-Name `rechner`. Englisch: Token `RCHE`,
 Geode-Name `calculat`. Das Rechnerfeld ist 420 × 280 Punkte groß
 und passt damit auch auf VGA (640 × 480); das Fenster startet passend zum
-Inhalt (Fenster-Hint 7,2 wie bei Schnecke).
+Inhalt (Fenster-Hint 7,2 wie bei Schnecke) und lässt sich bis zum Vollbild
+vergrößern; das Feld wächst dann mit.
 
 ## Ansichten (Menü Ansicht)
 

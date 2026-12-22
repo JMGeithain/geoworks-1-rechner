@@ -108,16 +108,22 @@ my %H=(dlgh=>0x80,text=>0x82,texth=>0x84,txt=>0x86,crun=>0x88,cel=>0x8a,prun=>0x
 my ($info,$info_m)=(0xa0,0xa2);
 my %I=(fm=>0xa6,fm_h=>0xa8,grp=>0xaa,dlg=>0xac,dlg_m=>0xae,dlg_h=>0xb0,
        iview=>0xb2,bar=>0xb4,bar_h=>0xb6,ok=>0xb8,ok_m=>0xba,ok_h=>0xbc);
-my $last_chunk=0xbc;   # D_DLG in app/rechner.nasm = $I{dlg}
+# Hinweise der Ansicht: sie wächst mit dem Fenster (wie Sandfall/GeoMaler)
+my $view_hints=0xbe;
+my $last_chunk=$view_hints;
 my $help_dir=dirname($out);
 my $view=$mkview->([$I{fm},SAME_BLOCK]);
-set16(\$view,0x2e,0x8000);
+set16(\$view,0x2e,0xd010);
 set16(\$view,0x42,0x22);
 set16(\$view,0x44,0x1000|$vis_res);
-set16(\$view,0x36,$w+20);
 # 5 Punkte mehr Höhe: unter dem Rechnerfeld bleibt ein grauer Rand sichtbar.
 set16(\$view,0x34,$h+5);
-set16(\$view,0x38,$h+15);
+# Vergrößerbar bis Vollbild: Höchstmaß 10000 und Hinweise 0x4015/0x4014
+# (Breite/Höhe ans Fenster anpassen); das Feld wird in rechner.nasm
+# (xf_setup) auf die Fenstergröße skaliert.
+set16(\$view,0x36,10000);
+set16(\$view,0x38,10000);
+set16(\$view,0x18,$view_hints);
 my %chunks=(
     $primary_h=>[$primary,3],
     $title_h=>[text_moniker($g->{long_name}),2],
@@ -176,6 +182,7 @@ $chunks{$I{bar}}=[base(80,sibling=>[$I{dlg}|1,SAME_BLOCK],child=>[$I{ok},SAME_BL
 $chunks{$I{bar_h}}=[pack('vv',0x4042,4),2];
 $chunks{$I{ok}}=[base(68,sibling=>[$I{bar}|1,SAME_BLOCK],moniker=>$I{ok_m},accel=>0x0f1b,hints=>$I{ok_h},states=>0xc080).pack('vvv',0,0x1000,0x0c04),7];
 $chunks{$I{ok_m}}=[moniker('OK',0xfe),2];
+$chunks{$view_hints}=[pack('v4',0x4015,4,0x4014,4),2];
 $chunks{$I{ok_h}}=[pack('vv',0x4003,4),2];
 $chunks{$primary_hints}=[pack('v2',0x4041,8).pack('v2',7,2),2];
 die "edit menu chunks overlap the view menu\n" if $edit_chunks[-1][1]>=$viewmenu;
@@ -208,7 +215,9 @@ my $inst=pack('H*','01600000060000000000f3018f01d878f000000000000000000000000000
 my $at=index($inst,pack('vv',0x46,0x100d));
 die "view link not found in the Vis instance\n" if $at<0;
 substr($inst,$at,4)=pack('vv',0x28,0x1003);
-substr($inst,10,4)=pack('vv',$w-1,$h-1);
+# Inhalt sehr groß (wie Sandfall/GeoMaler), damit die Ansicht mitwachsen
+# kann; sichtbar ist immer der Ausschnitt ab 0,0 in Fenstergröße.
+substr($inst,10,4)=pack('vv',3999,2999);
 my $vis=object_block($vis_res,{0x22=>[$inst,3]},2);
 my $fp=unpack('v',substr($vis,0x20,2));
 substr($vis,$fp+1,1)=pack('C',3);

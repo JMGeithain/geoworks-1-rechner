@@ -174,13 +174,13 @@ G1_METHOD 0x0c03, info_menu
 G1_METHOD 0x0c04, info_ok
 vis_class_table:
  db 'G1VISCLS'
- dw 11
+ dw 12
  dw 0x2071,0x0049,0x007b,0x00c3
  dw 0x0c10,0x0c11,0x0c12,0x0c13
- dw 0x0c14,0x0c16,0x0c17
+ dw 0x0c14,0x0c16,0x0c17,0x0c18
  dw vis_draw,vis_exposed,vis_kbd_char,vis_start_select
  dw menu_std,menu_sci,menu_conv,menu_copy
- dw menu_clear,menu_col16,menu_rgb
+ dw menu_clear,menu_col16,menu_rgb,size_redraw
 
 ; ============================================================ Prozess
 app_open:
@@ -439,7 +439,7 @@ info_tab:
 %endif
  db 12
  dw 24
- db 'Version 1.2',0
+ db 'Version 1.3',0
  db 1                             ; Logo 72x72, kein Text
  dw 46
 %ifdef LANG_EN
@@ -588,6 +588,9 @@ vis_draw:
  VIS_ENTER
  call set_win
  mov [S_GS],bp
+ mov di,bp
+ call xf_setup
+ call size_check
  call paint_all
  jmp vis_ret
 
@@ -632,6 +635,13 @@ menu_col16:
 menu_rgb:
  VIS_ENTER
  mov byte [S_RGB],1
+ call redraw_full
+ jmp vis_ret
+
+; 0C18h: nach einer Größenänderung das ganze Feld neu zeichnen (vis_draw
+; zeichnet nur den freigelegten Teil, der Rest hätte den alten Maßstab)
+size_redraw:
+ VIS_ENTER
  call redraw_full
  jmp vis_ret
 
@@ -721,6 +731,7 @@ vis_kbd_char:
 ; ------------------------------------------------------------ Maus
 vis_start_select:
  VIS_ENTER
+ call mouse_to_canvas
  call layout_ptr                 ; CS:SI = Tabelle
  mov cl,[cs:si]
  xor ch,ch
@@ -1913,6 +1924,26 @@ copy_display:
 %define GD   0x62A
 %define GT   0x62C
 %define GN   0x62E
+; Skalierung auf die Fenstergröße (xf_setup): das 420x280-Feld so groß wie
+; möglich, unverzerrt und mittig. Faktor als WWFixed (Ganzzahl XS_HI,
+; Nachkomma XS_LO), XTX/XTY = Lage der Feldecke im Dokument.
+%define XS_LO 0x680
+%define XS_HI 0x682
+%define XTX  0x684
+%define XTY  0x686
+%define XVW  0x688             ; Fenstergröße in Bildpunkten
+%define XVH  0x68A
+%define XS4  0x68C             ; Faktor * 4096 (für die Mausumrechnung)
+%define PX0  0x68E             ; Taste in Bildpunkten (pill_dev)
+%define PY0  0x690
+%define PX1  0x692
+%define PH   0x694
+%define PJ   0x696
+%define PIN  0x698             ; Einzug der Zeile
+%define PRS  0x69A             ; Beginn des Laufs gleicher Einzüge
+%define PRI  0x69C
+%define XLW  0x69E             ; Fenstergröße beim letzten Zeichnen
+%define XLH  0x6A0
 
 begin_direct:
  call win_open
@@ -1934,6 +1965,7 @@ begin_direct:
  mov [S_GS],di
  or di,di
  jz .no
+ call xf_setup
  clc
  ret
 .no:
@@ -1966,19 +1998,25 @@ redraw_dyn:
  ret
 
 paint_all:
- ; Fläche außerhalb des Rechnerfelds in Fenstergrau
+ ; Fläche rings um das Rechnerfeld in Fenstergrau (das Feld steht mittig,
+ ; das Fenster kann breiter oder höher sein)
  mov al,CL_FRAME
  call g_area
- mov ax,CANVAS_W
- xor bx,bx
- mov cx,CANVAS_W+60
- mov dx,CANVAS_H+60
- call g_rect
- xor ax,ax
+ mov ax,-1000
+ mov bx,-1000
+ mov cx,CANVAS_W+1000
+ xor dx,dx
+ call g_rect                     ; oben
  mov bx,CANVAS_H
- mov cx,CANVAS_W
- mov dx,CANVAS_H+60
- call g_rect
+ mov dx,CANVAS_H+1000
+ call g_rect                     ; unten
+ xor bx,bx
+ mov cx,0
+ mov dx,CANVAS_H
+ call g_rect                     ; links
+ mov ax,CANVAS_W
+ mov cx,CANVAS_W+1000
+ call g_rect                     ; rechts
  mov al,CL_BG
  call g_area
  xor ax,ax
@@ -2158,6 +2196,10 @@ measure_ds:
 
 ; Füllfarbe gesetzt; abgerundete Fläche KX,KY,KW,KH
 pill:
+ cmp word [XS_HI],1              ; Faktor genau 1: fertige Tabellen
+ jne pill_dev
+ cmp word [XS_LO],0
+ jne pill_dev
  mov si,pill_r19
  mov cx,19
  cmp word [KH],38
@@ -2198,6 +2240,317 @@ pill:
  add si,3
  pop cx
  loop .l
+ ret
+
+; ------------------------------------------------------------ Skalierung
+; DI = GState (ohne eigene Transformation). Fenstergröße holen, Faktor und
+; Lage des Felds berechnen und den GState darauf einstellen.
+xf_setup:
+ push di
+ KCALL 440                       ; GrGetWinBounds -> AX,BX - CX,DX
+ pop di
+ mov [XTX],ax                    ; vorerst Fensterecke
+ mov [XTY],bx
+ sub cx,ax
+ inc cx
+ sub dx,bx
+ inc dx
+ mov [XVW],cx
+ mov [XVH],dx
+ ; sx = XVW / 420, sy = XVH / 280 als WWFixed
+ mov ax,cx
+ mov bx,CANVAS_W
+ call wwdiv                      ; -> DX.AX
+ push dx
+ push ax
+ mov ax,[XVH]
+ mov bx,CANVAS_H
+ call wwdiv
+ pop cx                          ; sx: BX.CX
+ pop bx
+ cmp dx,bx                       ; kleineren nehmen
+ jb .sy
+ ja .sx
+ cmp ax,cx
+ jbe .sy
+.sx:
+ mov dx,bx
+ mov ax,cx
+.sy:
+ or dx,dx                        ; nie kleiner als 1/2
+ jnz .ok
+ cmp ax,0x8000
+ jae .ok
+ mov ax,0x8000
+.ok:
+ cmp dx,15                       ; und unter 16
+ jbe .ok2
+ mov dx,15
+.ok2:
+ mov [XS_HI],dx
+ mov [XS_LO],ax
+ ; Faktor * 4096 für die Rückrechnung der Maus
+ mov cl,12
+ shl dx,cl
+ mov cl,4
+ shr ax,cl
+ or dx,ax
+ mov [XS4],dx
+ ; mittig: Rand = (Fenster - Feld * Faktor) / 2
+ mov ax,CANVAS_W
+ call xf_scale
+ mov cx,[XVW]
+ sub cx,ax
+ jns .x1
+ xor cx,cx
+.x1:
+ shr cx,1
+ add [XTX],cx
+ mov ax,CANVAS_H
+ call xf_scale
+ mov cx,[XVH]
+ sub cx,ax
+ jns .y1
+ xor cx,cx
+.y1:
+ shr cx,1
+ add [XTY],cx
+ jmp xf_apply
+
+; Fenstergröße seit dem letzten Zeichnen geändert? Dann 0C18h an uns
+; selbst in die Warteschlange (ganzes Feld neu zeichnen).
+size_check:
+ mov ax,[XVW]
+ mov bx,[XVH]
+ cmp ax,[XLW]
+ jne .ch
+ cmp bx,[XLH]
+ je .r
+.ch:
+ xchg ax,[XLW]
+ xchg bx,[XLH]
+ or ax,ax                        ; erstes Zeichnen: nichts zu tun
+ jz .r
+ push si
+ push di
+ push bp
+ push ds
+ mov ds,[S_DG]
+ mov bx,VIS_RES
+ KCALL 150                       ; GeodeGetResourceHandle
+ mov si,VIS_CHUNK
+ mov ax,0x0c18
+ mov di,0x4000                   ; MF_FORCE_QUEUE
+ KCALL 169                       ; ObjMessage
+ pop ds
+ pop bp
+ pop di
+ pop si
+.r:
+ ret
+
+; DI = GState: Transformation neu setzen (Feldecke, Faktor)
+xf_apply:
+ push di
+ KCALL 313                       ; GrSetNullTransform
+ pop di
+ call xf_move
+ push di
+ mov dx,[XS_HI]
+ mov cx,[XS_LO]
+ mov bx,dx
+ mov ax,cx
+ KCALL 309                       ; GrApplyScale
+ pop di
+ ret
+
+; DI = GState: nur Verschiebung auf die Feldecke (Bildpunkte)
+xf_move:
+ push di
+ mov dx,[XTX]
+ xor cx,cx
+ mov bx,[XTY]
+ xor ax,ax
+ KCALL 310                       ; GrApplyTranslation
+ pop di
+ ret
+
+; AX / BX (AX < 32768) -> DX.AX als WWFixed
+wwdiv:
+ xor dx,dx
+ div bx                          ; AX Ganzzahl, DX Rest
+ push ax
+ xor ax,ax
+ div bx                          ; Nachkomma
+ pop dx
+ ret
+
+; AX (Feldmaß, >= 0) * Faktor -> AX Bildpunkte (gerundet)
+xf_scale:
+ push bx
+ push cx
+ push dx
+ mov bx,ax
+ mul word [XS_LO]                ; DX:AX = v * Nachkomma
+ add ax,0x8000
+ adc dx,0
+ mov cx,dx
+ mov ax,bx
+ mul word [XS_HI]
+ add ax,cx
+ pop dx
+ pop cx
+ pop bx
+ ret
+
+; Mausposition S_ECX/S_EDX (Dokument) -> Feldkoordinaten
+mouse_to_canvas:
+ mov ax,[S_ECX]
+ sub ax,[XTX]
+ call xf_unscale
+ mov [S_ECX],ax
+ mov ax,[S_EDX]
+ sub ax,[XTY]
+ call xf_unscale
+ mov [S_EDX],ax
+ ret
+
+; AX (vorzeichenbehaftet, Bildpunkte) / Faktor -> AX; links/oberhalb
+; des Felds 0FFFFh (trifft keine Taste)
+xf_unscale:
+ or ax,ax
+ js .neg
+ mov bx,4096
+ mul bx                          ; DX:AX = v * 4096
+ mov bx,[XS4]
+ or bx,bx
+ jz .neg
+ cmp dx,bx                       ; Überlauf vermeiden
+ jae .neg
+ div bx
+ ret
+.neg:
+ mov ax,0xffff
+ ret
+
+; Taste (KX,KY,KW,KH) als Pille in Bildpunkten zeichnen: halbe Kreise
+; aus Zeilen in voller Auflösung, damit sie auch vergrößert rund bleiben.
+; Füllfarbe ist gesetzt.
+pill_dev:
+ mov ax,[KX]
+ call xf_scale
+ mov [PX0],ax
+ mov ax,[KY]
+ call xf_scale
+ mov [PY0],ax
+ mov ax,[KX]
+ add ax,[KW]
+ call xf_scale
+ mov [PX1],ax
+ mov ax,[KY]
+ add ax,[KH]
+ call xf_scale
+ sub ax,[PY0]
+ mov [PH],ax                     ; Durchmesser in Bildpunkten
+ mov di,[S_GS]
+ push di
+ KCALL 313                       ; GrSetNullTransform
+ pop di
+ call xf_move
+ mov word [PJ],0
+ mov word [PRS],0
+ mov word [PRI],0xffff
+.row:
+ mov ax,[PJ]
+ cmp ax,[PH]
+ jae .flush
+ ; d = 2j+1-H ; Sehne = sqrt(H*H - d*d) ; Einzug = (H - Sehne + 1) / 2
+ shl ax,1
+ inc ax
+ sub ax,[PH]
+ jns .d1
+ neg ax
+.d1:
+ mul ax
+ mov bx,ax
+ mov cx,dx                       ; CX:BX = d*d
+ mov ax,[PH]
+ mul ax
+ sub ax,bx
+ sbb dx,cx                       ; DX:AX = H*H - d*d
+ call isqrt32                    ; -> AX
+ mov bx,[PH]
+ sub bx,ax
+ inc bx
+ shr bx,1
+ cmp bx,[PRI]
+ je .next
+ call .flush_run
+ mov [PRI],bx
+ mov ax,[PJ]
+ mov [PRS],ax
+.next:
+ inc word [PJ]
+ jmp .row
+.flush:
+ call .flush_run
+ mov di,[S_GS]
+ jmp xf_apply
+; Lauf PRS..PJ-1 mit Einzug PRI füllen
+.flush_run:
+ cmp word [PRI],0xffff
+ je .fr
+ push bx
+ mov ax,[PX0]
+ add ax,[PRI]
+ mov cx,[PX1]
+ sub cx,[PRI]
+ mov bx,[PY0]
+ add bx,[PRS]
+ mov dx,[PY0]
+ add dx,[PJ]
+ call g_rect
+ pop bx
+.fr:
+ ret
+
+; DX:AX -> AX = ganzzahlige Wurzel (Bit für Bit)
+isqrt32:
+ push bx
+ push cx
+ push si
+ push di
+ mov si,ax                       ; DI:SI = Rest der Zahl
+ mov di,dx
+ xor ax,ax                       ; Ergebnis
+ mov cx,0x8000                   ; Probebit
+.l:
+ mov bx,ax
+ or bx,cx                        ; t = r | b
+ push ax
+ push cx
+ mov ax,bx
+ mul bx                          ; DX:AX = t*t
+ cmp dx,di
+ jb .take
+ ja .skip
+ cmp ax,si
+ ja .skip
+.take:
+ pop cx
+ pop ax
+ or ax,cx
+ jmp .n
+.skip:
+ pop cx
+ pop ax
+.n:
+ shr cx,1
+ jnz .l
+ pop di
+ pop si
+ pop cx
+ pop bx
  ret
 
 ; dicke Linie (GA,GB)-(GC,GD), Stärke GT, Füllfarbe gesetzt
