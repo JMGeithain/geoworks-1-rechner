@@ -1,3 +1,5 @@
+"""Zufallstest: Tasten, Mausklicks, Menübefehle und Tastaturzeichen in allen
+Ansichten; nach jedem Aufruf müssen Stapelzeiger und DS:SI stimmen."""
 import random
 from app_emu import *
 from unicorn.x86_const import *

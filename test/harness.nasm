@@ -1,3 +1,6 @@
+; Testrahmen für das Rechenwerk: fmath.inc und fmt.inc allein übersetzen;
+; test/emu.py springt über die Tabelle unten in die Routinen.
+; Kernelaufrufe gibt es hier nicht (KCALL = int3).
 [map symbols harness.map]
 BITS 16
 CPU 8086

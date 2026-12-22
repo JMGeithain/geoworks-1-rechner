@@ -1,3 +1,5 @@
+"""Rechenwerk fmath.inc gegen mpmath: je Funktion 150 Zufallswerte, der
+größte relative Fehler wird ausgegeben; FAIL bei mehr als 1e-15."""
 import random, sys
 from emu import *
 from mpmath import mp, mpf

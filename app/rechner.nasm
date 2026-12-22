@@ -3,6 +3,38 @@
 ; Rechner für GeoWorks 1.2 / Ensemble 1.2 (Kernel 622.3, UI 693.0).
 ; Standard- und wissenschaftlicher Taschenrechner nach Art des iPhone-Rechners
 ; mit Umrechnung von Einheiten. Reiner 8086-Code, eigenes Gleitkomma-Rechenwerk.
+;
+; ÜBERBLICK
+; ---------
+; Das Programm besteht aus drei Teilen, die GeoWorks über Nachrichten
+; (Messages) anspricht:
+;
+;  1. Prozess (Methoden G1_METHOD weiter unten): Start/Ende der Anwendung,
+;     Info-Dialog. Seine Daten liegen in der "dgroup" (V_...-Adressen).
+;  2. Vis-Objekt (eigene Klasse, Tabelle vis_class_table): das eigentliche
+;     Rechnerfeld als Inhalt der GenView im Hauptfenster. Es bekommt
+;     Zeichnen (MSG_VIS_DRAW), Tastatur, Mausklicks und die Menübefehle.
+;  3. Zustandsblock: ein eigener Speicherblock (STATE_SIZE Bytes), in dem
+;     Rechenwerk, Eingabe, Stapel, Verlauf und Zeichenhilfswerte liegen
+;     (S_..., X, NS, HIST ... und die Arbeitsbereiche aus fmath.inc).
+;     Jede Vis-Methode beginnt mit VIS_ENTER und hat dann DS = ES = dieser
+;     Block.
+;
+; Das Rechnerfeld ist logisch 420 x 280 Punkte groß (CANVAS_W/CANVAS_H).
+; Alle Tastenlagen (layout.inc) und Zeichenroutinen rechnen in diesem Maß;
+; xf_setup skaliert es beim Zeichnen auf die aktuelle Fenstergröße.
+;
+; Aufbau der Datei:
+;   Konstanten und Speicherlage    Prozess-Methoden     Info-Dialog
+;   Vis-Eintritt (VIS_ENTER)       Menüs, Tastatur, Maus
+;   Rechenlogik (Tasten k_...)     Umrechnen            Zwischenablage
+;   Zeichnen (paint_..., Skalierung xf_..., Tasten, Zeichen, Anzeige)
+;   Tabellen (Farben, Tastaturbelegung), eingebundene Daten
+;
+; Kernelaufrufe: KCALL n ruft die Kernel-Routine Nummer n auf (Nummern
+; des Kernels 622.3; der Name steht jeweils als Kommentar dahinter).
+; Register-Konvention der Grafikroutinen: DI = GState (Zeichenzustand),
+; Koordinaten in AX,BX (links/oben) und CX,DX (rechts/unten).
 %include "ensemble12.inc"
 ; Sprache: lang.inc enthält für die englische Ausgabe "%define LANG_EN"
 ; (build.sh legt sie an; app/lang.inc ist leer = deutsch).
@@ -14,20 +46,21 @@
 %define DEC_CH ','              ; Dezimalkomma
 %define GRP_CH '.'              ; Tausenderpunkt
 %endif
-%define PROCESS_CLASS 0x40
-%define VIS_CLASS 0x100
-%define VIS_RES   11
-%define VIS_CHUNK 0x22
-%define FONT_SANS 0x1200
-%define CANVAS_W  420
-%define CANVAS_H  280
+; ---- Lage der Objekte und Klassen (passend zu tools/postbuild.pl) ----
+%define PROCESS_CLASS 0x40      ; Prozessklasse in der dgroup
+%define VIS_CLASS 0x100         ; eigene Vis-Klasse in der dgroup
+%define VIS_RES   11            ; Ressource mit dem Vis-Objekt (Rechnerfeld)
+%define VIS_CHUNK 0x22          ; Chunk des Vis-Objekts darin
+%define FONT_SANS 0x1200        ; Schrift URW Sans (wie Helvetica)
+%define CANVAS_W  420           ; logische Breite des Rechnerfelds
+%define CANVAS_H  280           ; logische Höhe
 
 ; ---- dgroup (Prozessdaten) ----
 %define V_SEG  0xAC            ; Segment des Zustandsblocks
-%define V_HAN  0xAE
+%define V_HAN  0xAE            ; Handle des Zustandsblocks
 %define V_WIN  0xB0            ; 1 = Fenster offen
-%define V_ODS  0xC0
-%define V_OSI  0xC2
+%define V_ODS  0xC0            ; DS beim Eintritt (Objektblock), für den Rücksprung
+%define V_OSI  0xC2            ; SI beim Eintritt (Objekt-Chunk)
 ; Info-Dialog (Prozess zeichnet in die Info-Ansicht, wie BeispielApp 2.4)
 %define V_FW   0xC4            ; Groesse der Info-Ansicht beim Zeichnen
 %define V_FH   0xC6
@@ -84,11 +117,14 @@
 %define LSTR    0x5D0          ; Hilfstext, 48 Bytes
 %define STATE_SIZE 0x700
 
-%define HIST_MAX 7
-%define NS_MAX   16
-%define OPS_MAX  32
+%define HIST_MAX 7             ; Einträge im Verlauf
+%define NS_MAX   16            ; Tiefe des Zahlenstapels
+%define OPS_MAX  32            ; Tiefe des Operatorstapels
 
 ; ---- Tastencodes (wie tools/gen_consts.py) ----
+; Jede Taste hat einen Code 0..56: 0..9 sind die Ziffern, danach Komma,
+; Rechenzeichen, Funktionen und die Knöpfe der Umrechnung. Der Code ist
+; Index in key_tab (Sprungtabelle) und steht in den Tastenlagen (layout.inc).
 %define K_COMMA 10
 %define K_ADD 11
 %define K_SUB 12
@@ -138,13 +174,15 @@
 %define K_SWAP 56
 %define K_COUNT 57
 
-%define ST_NUM 0
-%define ST_FN  1
-%define ST_OP  2
-%define ST_SCI 3
-%define ST_SMALL 4
+; Tastenstil (Feld 7 eines Tasteneintrags): bestimmt Farbe und Schriftgröße
+%define ST_NUM 0               ; Zifferntaste (dunkelgrau)
+%define ST_FN  1               ; AC, ±, % (hellgrau)
+%define ST_OP  2               ; Rechenzeichen (orange)
+%define ST_SCI 3               ; wissenschaftliche Taste (dunkelgrau, kleiner)
+%define ST_SMALL 4             ; kleine Knöpfe der Umrechnung (< > Tauschen)
 
-; logische Farben (Tabelle col_tab)
+; logische Farben (Tabelle col_tab): je ein Eintrag für 16 Farben und
+; für Echtfarben (RGB); color_regs wählt nach S_RGB
 %define CL_BG 0
 %define CL_NUM 1
 %define CL_FN 2
@@ -161,8 +199,15 @@
 ; Textlage: Oberkante = Mitte - Größe*TXT_YC/100
 %define TXT_YC 58
 
+; Rechenwerk (Gleitkomma mit 64-Bit-Mantisse) und Zahl <-> Text
 %include "fmath.inc"
 %include "fmt.inc"
+
+; ---- Methoden des Prozesses: Nachrichtennummer -> Routine ----
+;  0A01h MSG_GEN_PROCESS_OPEN_APPLICATION   0A03h ..._CLOSE_APPLICATION
+;  0004h MSG_META_ATTACH                    0057h Ansicht geschlossen
+;  0049h Info-Ansicht freigelegt (zeichnen) 007Bh Tastatur (Esc im Dialog)
+;  0C03h Menü "Info über Rechner"           0C04h OK im Info-Dialog
 
 G1_METHOD 0x0a01, app_open
 G1_METHOD 0x0a03, app_close
@@ -172,6 +217,13 @@ G1_METHOD 0x0049, info_exposed
 G1_METHOD 0x007b, info_kbd
 G1_METHOD 0x0c03, info_menu
 G1_METHOD 0x0c04, info_ok
+; ---- Methoden der Vis-Klasse (Rechnerfeld) ----
+; Kennung 'G1VISCLS', Anzahl, dann die Nachrichtennummern und in gleicher
+; Reihenfolge die Routinen. tools/postbuild.pl baut daraus die Klasse.
+;  2071h MSG_VIS_DRAW (zeichnen)     0049h freigelegt   007Bh Tastatur
+;  00C3h Mausklick (START_SELECT)    0C10h-0C12h Ansicht Standard/Wiss./Umr.
+;  0C13h Kopieren  0C14h Alles löschen  0C16h/0C17h 16 Farben/Echtfarben
+;  0C18h nach Größenänderung alles neu zeichnen (size_check)
 vis_class_table:
  db 'G1VISCLS'
  dw 12
@@ -182,6 +234,8 @@ vis_class_table:
  dw menu_std,menu_sci,menu_conv,menu_copy
  dw menu_clear,menu_col16,menu_rgb,size_redraw
 
+; MSG_GEN_PROCESS_OPEN_APPLICATION: Fenster gilt noch als zu, dann an die
+; Oberklasse (GenProcessClass) weiter. KCALL 489 = ObjCallSuperNoLock.
 ; ============================================================ Prozess
 app_open:
  push es
@@ -191,10 +245,12 @@ app_open:
  KCALL 489
  retf
 
+; MSG_GEN_PROCESS_CLOSE_APPLICATION: keine Daten zu sichern (CX = 0).
 app_close:
  xor cx,cx
  retf
 
+; MSG_META_ATTACH: nur an die Oberklasse weiterreichen.
 meta_attach:
  mov di,PROCESS_CLASS
  KCALL 489
@@ -216,6 +272,7 @@ view_closed:
  KCALL 489
  retf
 
+; Menü "Info über Rechner": Merker setzen und den Dialog öffnen.
 ; ============================================================ Info-Dialog
 ; Datei > Info ueber Rechner: echte GenSummons (gebaut in tools/postbuild.pl)
 ; mit einer kleinen GenView fester Groesse (INFO_W x INFO_H). Ihre Ausgabe ist
@@ -231,9 +288,12 @@ info_menu:
  call info_ui_call
  retf
 
+; OK im Info-Dialog: der Dialog schließt sich selbst (GenSummons).
 info_ok:
  retf                             ; V_INFO loescht view_closed
 
+; Tastatur am Prozess (aus dem Info-Dialog): Esc schließt den Dialog,
+; alles andere an die Oberklasse. CL = Zeichen, DL = Flags.
 info_kbd:
  test dl,0x81                     ; Loslassen / Zustandstasten durchlassen
  jnz .pass
@@ -264,6 +324,8 @@ info_ui_call:
  pop bx
  ret
 
+; Info-Ansicht freigelegt (CX = Fenster): GState anlegen, Zeichnen
+; einklammern (BeginUpdate/EndUpdate), alles zeichnen, GState freigeben.
 info_exposed:
  mov di,cx
  KCALL 211                        ; GrCreateState
@@ -483,6 +545,9 @@ info_tab:
 
 ; ============================================================ Vis-Objekt
 ; Eintritt: DS = Objektblock, ES = dgroup. Danach DS = ES = Zustandsblock.
+; VIS_ENTER merkt sich DS:SI des Objekts (für den Rücksprung), holt den
+; Zustandsblock und sichert CX, DX, BP der Nachricht in S_ECX/S_EDX/S_EBP
+; (Mauskoordinaten, Zeichen, GState ...), weil die Routinen sie verändern.
 %macro VIS_ENTER 0
  mov [es:V_ODS],ds
  mov [es:V_OSI],si
@@ -494,6 +559,10 @@ info_tab:
  mov [S_EBP],bp
 %endmacro
 
+;
+; Alle Vis-Methoden enden mit "jmp vis_ret" (fertig) oder "jmp vis_super"
+; (Nachricht in AX an die Oberklasse VisContentClass weitergeben).
+; Beide stellen DS:SI = Objekt wieder her, wie GeoWorks es erwartet.
 vis_ret:
  mov es,[S_DG]
  mov si,[es:V_OSI]
@@ -514,15 +583,15 @@ vis_super:
 ; DS = dgroup -> DS = ES = Zustandsblock (beim ersten Mal anlegen)
 ensure_state:
  cld
- cmp word [V_SEG],0
+ cmp word [V_SEG],0              ; schon angelegt?
  jne .have
  push bx
  push cx
  push dx
  push bp
  mov ax,STATE_SIZE
- mov cl,0x50
- mov ch,0x60
+ mov cl,0x50                     ; HAF_ZERO_INIT | HAF_LOCK
+ mov ch,0x60                     ; HF_SWAPABLE | HF_SHARABLE
  KCALL 0                         ; MemAlloc, gesperrt
  mov [V_SEG],ax
  mov [V_HAN],bx
@@ -531,9 +600,9 @@ ensure_state:
  xor di,di
  mov cx,STATE_SIZE/2
  xor ax,ax
- rep stosw
+ rep stosw                       ; Block mit Nullen füllen
  mov ds,[V_SEG]
- mov [S_DG],dx
+ mov [S_DG],dx                   ; dgroup im Block merken
  call init_calc
  mov ds,[S_DG]
  pop bp
@@ -551,6 +620,8 @@ ensure_state:
  cld
  ret
 
+; Grundeinstellung beim ersten Start: Grad, Echtfarben, Standard,
+; keine Taste gedrückt, Umrechnung Meter -> Fuß, Zufallszahl starten.
 init_calc:
  mov byte [S_DEG],1
  mov byte [S_RGB],1              ; Echtfarben
@@ -565,7 +636,7 @@ init_calc:
  mov ax,[0x46c]
  mov dx,[0x46e]
  pop ds
- or ax,0x5a5a
+ or ax,0x5a5a                    ; nie 0 (xorshift braucht Bits)
  mov [V_SEED],ax
  mov [V_SEED+2],dx
  ret
@@ -584,6 +655,8 @@ set_win:
  pop ds
  ret
 
+; MSG_VIS_DRAW (2071h), BP = GState des Systems: Fenster ist offen,
+; Maßstab berechnen (xf_setup), auf Größenänderung prüfen, alles zeichnen.
 vis_draw:
  VIS_ENTER
  call set_win
@@ -594,12 +667,16 @@ vis_draw:
  call paint_all
  jmp vis_ret
 
+; Ansicht freigelegt: Fenster ist offen; die Oberklasse löst daraufhin
+; MSG_VIS_DRAW für den freigelegten Bereich aus.
 vis_exposed:
  VIS_ENTER
  call set_win
  mov ax,0x0049
  jmp vis_super
 
+; Ansicht-Menü: AL = neue Ansicht (0 Standard, 1 Wissenschaftlich,
+; 2 Umrechnen), laufende Eingabe übernehmen, alles neu zeichnen.
 ; ------------------------------------------------------------ Menüs
 menu_std:
  VIS_ENTER
@@ -618,15 +695,18 @@ set_mode:
  call finalize
  call redraw_full
  jmp vis_ret
+; Bearbeiten > Kopieren: angezeigte Zahl in die Zwischenablage.
 menu_copy:
  VIS_ENTER
  call copy_display
  jmp vis_ret
+; Bearbeiten > Alles löschen (AC): Rechnung, Stapel und Anzeige leeren.
 menu_clear:
  VIS_ENTER
  call clear_all
  call redraw_full
  jmp vis_ret
+; Ansicht > 16 Farben / Echtfarben: Farbtabelle umschalten, neu zeichnen.
 menu_col16:
  VIS_ENTER
  mov byte [S_RGB],0
@@ -647,28 +727,33 @@ size_redraw:
 
 ; ------------------------------------------------------------ Tastatur
 ; CL = Zeichen, CH = Zeichensatz (FFh Steuertasten), DL = Flags (Bit 0 Loslassen)
+; Ablauf: Loslassen und Umschalttasten gehen an die Oberklasse. Enter, Esc
+; und Rücktaste sind fest belegt, Ziffern direkt, andere Zeichen über
+; kbd_map (Zeichen -> Tastencode), Steuertasten über ctrl_map; der
+; Ziffernblock wird zusätzlich über den Scancode erkannt (scan_map).
+; Gefundene Taste: press_key wie bei einem Mausklick.
 vis_kbd_char:
  VIS_ENTER
- test dl,0x81
+ test dl,0x81                    ; Loslassen oder Zustandstaste?
  jnz .pass
- cmp ch,0xff
+ cmp ch,0xff                     ; Steuertaste (Zeichensatz FFh)?
  je .ctrl
  mov al,cl
- cmp al,13
+ cmp al,13                       ; Enter = "="
  je .eq
- cmp al,27
+ cmp al,27                       ; Esc = AC
  je .ac
- cmp al,8
+ cmp al,8                        ; Rücktaste
  je .bs
  cmp al,'0'
  jb .sym
  cmp al,'9'
  ja .sym
- sub al,'0'
+ sub al,'0'                      ; Ziffer -> Tastencode 0..9
  jmp .key
 .sym:
- mov si,kbd_map
-.find:
+ mov si,kbd_map                  ; Paare (Zeichen, Code), Ende 0
+.find:                           ; Paartabelle CS:SI nach AL durchsuchen
  mov ah,[cs:si]
  or ah,ah
  jz .scan
@@ -679,7 +764,7 @@ vis_kbd_char:
 .found:
  mov al,[cs:si+1]
  jmp .key
-.ctrl:
+.ctrl:                           ; Steuertaste: B0h..B9h = Ziffernblock 0..9
  mov al,cl
  cmp al,0xb0
  jb .c1
@@ -698,9 +783,9 @@ vis_kbd_char:
  jmp .key
 .bs:
  mov al,K_BS
-.key:
+.key:                            ; AL = Tastencode
  call press_key
- mov ax,0x8000
+ mov ax,0x8000                   ; Nachricht verarbeitet
  jmp vis_ret
 .scan:
  ; Ziffernblock über den Scancode (BP oben), unabhängig von NumLock.
@@ -724,37 +809,42 @@ vis_kbd_char:
  je .found
  add si,2
  jmp .sf
-.pass:
+.pass:                           ; nicht für uns: an VisContentClass
  mov ax,0x007b
  jmp vis_super
 
 ; ------------------------------------------------------------ Maus
+; Mausklick (00C3h): CX,DX = Position im Dokument. Erst ins 420x280-Feld
+; zurückrechnen, dann in der Tastentabelle der Ansicht suchen. Ein Eintrag
+; hat 8 Bytes: x (Wort), y (Wort), Breite, Höhe, Tastencode, Stil.
+; Kein Treffer: in der Standardansicht ein Verlaufseintrag (links,
+; Zeilen ab y=76 im Abstand 28) holt das Ergebnis zurück in die Anzeige.
 vis_start_select:
  VIS_ENTER
  call mouse_to_canvas
  call layout_ptr                 ; CS:SI = Tabelle
- mov cl,[cs:si]
+ mov cl,[cs:si]                  ; CX = Anzahl Tasten
  xor ch,ch
  inc si
 .l:
  mov ax,[S_ECX]
- sub ax,[cs:si]
+ sub ax,[cs:si]                  ; x - linker Rand der Taste
  jb .n
- mov bl,[cs:si+4]
+ mov bl,[cs:si+4]                ; Breite
  xor bh,bh
  cmp ax,bx
  jae .n
  mov ax,[S_EDX]
  sub ax,[cs:si+2]
  jb .n
- mov bl,[cs:si+5]
+ mov bl,[cs:si+5]                ; Höhe
  cmp ax,bx
  jae .n
- mov al,[cs:si+6]
+ mov al,[cs:si+6]                ; Treffer: Tastencode
  call press_key
  jmp .done
 .n:
- add si,8
+ add si,8                        ; nächster Eintrag
  loop .l
  ; Verlauf (Standard): Eintrag zurückholen
  cmp byte [S_MODE],0
@@ -762,28 +852,28 @@ vis_start_select:
  mov ax,[S_ECX]
  cmp ax,8
  jb .done
- cmp ax,228
+ cmp ax,228                      ; rechts vom Verlauf?
  jae .done
  mov ax,[S_EDX]
  sub ax,76
  jb .done
  mov bl,28
- div bl
+ div bl                          ; Zeile = (y-76)/28
  xor ah,ah
  cmp al,[S_HN]
  jae .done
- mov bl,12
+ mov bl,12                       ; 12 Bytes je Zahl
  mul bl
  add ax,HIST
  mov si,ax
  mov bx,X
- call fcopy
+ call fcopy                      ; Verlaufszahl -> X
  mov byte [S_ENT],0
  mov byte [S_AOP],0
  mov byte [S_EST],0
  call redraw_dyn
 .done:
- mov ax,0x8000
+ mov ax,0x8000                   ; Klick verarbeitet
  jmp vis_ret
 
 ; CS:SI = aktuelle Tastentabelle
@@ -843,7 +933,19 @@ find_key:
  ret
 
 ; ============================================================ Rechenlogik
-; Tasten-Sprungtabelle
+; So wird gerechnet (wie beim iPhone-Rechner, mit Punkt vor Strich):
+;  - Getippte Ziffern landen als Text in IB (S_IBL Zeichen, S_ENT=1).
+;    Erst beim nächsten Rechenzeichen, = oder einer Funktion wandelt
+;    finalize den Text in die Zahl X um.
+;  - Zahlen liegen auf dem Zahlenstapel NS (je 12 Bytes, S_NSP Einträge),
+;    Rechenzeichen auf dem Operatorstapel OPS (je 1 Byte, S_OSP Einträge;
+;    80h = offene Klammer). Rechenarten: 1 +, 2 -, 3 ×, 4 ÷, 5 x^y,
+;    6 y^x, 7 y-te Wurzel, 8 log zur Basis y.
+;  - Ein neues Rechenzeichen rechnet erst alle Rechnungen auf dem Stapel
+;    aus, die gleich stark oder stärker binden (prec), dann kommt es
+;    selbst auf den Stapel (binop). = rechnet alles aus (k_eq).
+;  - Die angezeigte Zahl ist immer X.
+; Tasten-Sprungtabelle: Eintrag n = Routine für Tastencode n
 key_tab:
  dw k_digit,k_digit,k_digit,k_digit,k_digit,k_digit,k_digit,k_digit,k_digit,k_digit
  dw k_comma,k_add,k_sub,k_mul,k_div,k_eq,k_ac,k_neg,k_pct,k_lp,k_rp
@@ -851,12 +953,17 @@ key_tab:
  dw k_yroot,k_ln,k_log,k_fact,k_sin,k_cos,k_tan,k_e,k_ee,k_rad,k_sinh,k_cosh
  dw k_tanh,k_pi,k_rand,k_bs,k_catp,k_catn,k_fromp,k_fromn,k_top,k_ton,k_swap
 
+; Taste AL ausführen. Nach einem Fehler ("Fehler" in der Anzeige) löscht
+; AC, Rad und 2nd arbeiten normal, Rechenzeichen werden ignoriert, jede
+; andere Taste beginnt eine neue Rechnung. Dann über key_tab zur Routine
+; k_...; meldet sie einen Fehler (S_ERR), werden die Stapel geleert und
+; "Fehler" angezeigt. Zum Schluss Anzeige und Tasten neu zeichnen.
 do_key:
  cmp al,K_COUNT
  jb .ok
  ret
 .ok:
- xor [V_SEED],al
+ xor [V_SEED],al                 ; Tasten mischen den Zufall
  mov byte [S_ERR],0
  cmp byte [S_EST],0
  je .run
@@ -885,7 +992,7 @@ do_key:
  mov bl,al
  xor bh,bh
  shl bx,1
- call [cs:key_tab+bx]
+ call [cs:key_tab+bx]            ; Routine der Taste aufrufen
  cmp byte [S_ERR],0
  je .noerr
  call clear_stacks
@@ -900,6 +1007,7 @@ do_key:
 .ign:
  ret
 
+; Zahlen- und Operatorstapel leeren, kein wartendes Rechenzeichen.
 clear_stacks:
  xor ax,ax
  mov [S_NSP],ax
@@ -908,6 +1016,7 @@ clear_stacks:
  mov [S_PEND],al
  ret
 
+; AC: alles zurück auf 0 (Stapel, Eingabe, Fehler, letzte Rechnung).
 clear_all:
  call clear_stacks
  xor ax,ax
@@ -919,7 +1028,7 @@ clear_all:
  call fzero
  ret
 
-; höchstens so viele Ziffern
+; AL = höchstens eingebbare Ziffern: 9 (Standard/Umrechnen), 16 (Wiss.)
 max_digits:
  mov al,9
  cmp byte [S_MODE],1
@@ -927,7 +1036,7 @@ max_digits:
  mov al,16
 .d:
  ret
-; angezeigte Stellen
+; CX = angezeigte Stellen: 9 bzw. 14 in der wissenschaftlichen Ansicht
 disp_digits:
  mov cx,9
  cmp byte [S_MODE],1
@@ -936,7 +1045,8 @@ disp_digits:
 .d:
  ret
 
-; Eingabe in X übernehmen
+; Eingabe beenden: der getippte Text IB (Länge S_IBL) wird mit atof
+; in die Zahl X umgewandelt. Danach wird nicht mehr getippt (S_ENT=0).
 finalize:
  cmp byte [S_ENT],0
  je .d
@@ -949,7 +1059,8 @@ finalize:
 .d:
  ret
 
-; Eingabe beginnen, falls noch keine läuft
+; Neue Eingabe beginnen, falls noch keine läuft (leerer Text). Ein vorher
+; gedrücktes Rechenzeichen ist damit nicht mehr "wartend".
 begin_entry:
  cmp byte [S_ENT],0
  jne .d
@@ -960,7 +1071,7 @@ begin_entry:
  mov byte [S_PEND],0
  ret
 
-; AL = Zeichen anhängen
+; Zeichen AL an den Eingabetext IB anhängen (höchstens 30 Zeichen)
 ib_add:
  mov bl,[S_IBL]
  cmp bl,30
@@ -991,7 +1102,8 @@ ib_has:
  or sp,sp
  ret
 
-; CX = Ziffern der Mantisse (vor 'e'), DX = Ziffern im Exponenten
+; Ziffern im Eingabetext zählen: CX = Ziffern der Mantisse (vor 'e'),
+; DX = Ziffern im Exponenten (nach 'e'); begrenzt die Eingabelänge
 ib_count:
  xor cx,cx
  xor dx,dx
@@ -1023,6 +1135,9 @@ ib_count:
 .d:
  ret
 
+; Ziffer (Tastencode 0..9 in S_TMP4): an die Eingabe hängen. Im Exponenten
+; höchstens 3 Ziffern, in der Mantisse höchstens max_digits; eine einzelne
+; führende 0 (auch "-0") wird ersetzt statt verlängert.
 k_digit:
  mov al,[S_TMP4]
  add al,'0'
@@ -1065,6 +1180,9 @@ k_digit:
 .d:
  ret
 
+; Komma: nur einmal und nicht im Exponenten; am Anfang (oder nach "-")
+; wird "0," daraus. Intern immer ',' (atof erwartet es), die Anzeige setzt
+; je nach Sprache DEC_CH ein.
 k_comma:
  call begin_entry
  mov al,','
@@ -1088,6 +1206,8 @@ k_comma:
 .d:
  ret
 
+; EE (Zehnerexponent): ein 'e' an die Eingabe hängen, z. B. 6,02e23.
+; Ohne laufende Eingabe beginnt sie mit "1".
 k_ee:
  cmp byte [S_ENT],0
  jne .in
@@ -1104,6 +1224,8 @@ k_ee:
 .d:
  ret
 
+; Rücktaste: letztes Zeichen der Eingabe löschen; bleibt nichts (oder nur
+; "-") übrig, steht wieder "0" da.
 k_bs:
  cmp byte [S_ENT],0
  je .d
@@ -1123,6 +1245,9 @@ k_bs:
 .d:
  ret
 
+; ± : während der Eingabe das Vorzeichen der Mantisse bzw. (nach 'e') des
+; Exponenten umschalten, sonst X negieren; direkt nach einem Rechenzeichen
+; beginnt eine Eingabe "-0".
 k_neg:
  cmp byte [S_ENT],0
  jne .in
@@ -1218,6 +1343,7 @@ ib_insert:
 .d:
  ret
 
+; AC/C: läuft eine Eingabe, löscht C nur diese (X = 0); sonst AC = alles.
 k_ac:
  cmp byte [S_ENT],0
  je .all
@@ -1229,7 +1355,7 @@ k_ac:
 .all:
  jmp clear_all
 
-; X auf den Zahlenstapel
+; X auf den Zahlenstapel legen (zu voll -> Fehler)
 push_x:
  mov bx,[S_NSP]
  cmp bx,NS_MAX
@@ -1246,7 +1372,7 @@ push_x:
  inc word [S_NSP]
  ret
 
-; oberstes Element -> X und entfernen
+; oberstes Element des Zahlenstapels -> X und entfernen
 pop_x:
  cmp word [S_NSP],0
  je .d
@@ -1273,7 +1399,8 @@ ns_top:
  mov si,ax
  ret
 
-; Vorrang eines Operators AL -> AH
+; Vorrang (Bindungsstärke) des Operators AL -> AH:
+; 1 = + -, 2 = × ÷, 3 = Potenzen/Wurzel/Logarithmus
 prec:
  mov ah,1
  cmp al,3
@@ -1285,7 +1412,8 @@ prec:
 .d:
  ret
 
-; Rechenart AL anwenden: SI = a, DI = b, BX = Ergebnis
+; Rechenart AL anwenden: SI = a, DI = b, BX = Ergebnis (a op b).
+; 6 (y^x) ist x^y mit vertauschten Werten.
 apply_op:
  cmp al,1
  jne .1
@@ -1320,7 +1448,8 @@ apply_op:
 .7:
  jmp flogy
 
-; oberste Rechnung ausführen: a op b -> a
+; oberste Rechnung ausführen: zweitoberste Zahl a, oberste b, Operator
+; vom Operatorstapel -> a := a op b, Zahlenstapel wird um eins kürzer
 reduce:
  cmp word [S_NSP],2
  jb .bad
@@ -1341,7 +1470,12 @@ reduce:
  mov byte [S_ERR],1
  ret
 
-; Rechenzeichen AL (1..8), Tastencode in [S_TMP4]
+; Rechenzeichen AL (1..8), Tastencode in [S_TMP4].
+; War das letzte schon ein Rechenzeichen (S_AOP), wird es nur ersetzt
+; (2 + × 3 = 6). Sonst: Eingabe abschließen, X auf den Stapel, alle
+; stärker oder gleich stark bindenden Rechnungen ausrechnen (Potenzen
+; rechtsassoziativ: 2^3^2 = 2^9), Operator ablegen. Die Anzeige zeigt das
+; Zwischenergebnis; das Zeichen bleibt als "wartend" hervorgehoben.
 binop:
  mov [S_TMP3],al
  cmp byte [S_AOP],0
@@ -1349,9 +1483,9 @@ binop:
  mov bx,[S_OSP]
  or bx,bx
  jz .new
- cmp byte [OPS+bx-1],0x80
+ cmp byte [OPS+bx-1],0x80        ; offene Klammer: nicht ersetzen
  je .new
- mov [OPS+bx-1],al
+ mov [OPS+bx-1],al               ; Rechenzeichen austauschen
  jmp .pend
 .new:
  call finalize
@@ -1389,17 +1523,18 @@ binop:
  mov al,[S_TMP3]
  mov [OPS+bx],al
  inc word [S_OSP]
- call ns_top
+ call ns_top                     ; Zwischenergebnis anzeigen
  mov bx,X
  call fcopy
 .pend:
  mov byte [S_AOP],1
  mov byte [S_ENT],0
  mov al,[S_TMP4]
- mov [S_PEND],al
+ mov [S_PEND],al                 ; Taste bleibt hervorgehoben
 .d:
  ret
 
+; Rechenzeichen-Tasten: Rechenart in AL, dann binop
 k_add:
  mov al,1
  jmp binop
@@ -1419,6 +1554,10 @@ k_yroot:
  mov al,7
  jmp binop
 
+; = : Eingabe abschließen und alles ausrechnen (offene Klammern zählen als
+; geschlossen). Die letzte Rechenart und ihr rechter Wert werden gemerkt
+; (S_LOP, LASTB): ein weiteres = wiederholt sie (2 + 3 = = ergibt 8).
+; Das Ergebnis kommt in den Verlauf.
 k_eq:
  call finalize
  cmp word [S_OSP],0
@@ -1468,6 +1607,8 @@ k_eq:
 .d:
  ret
 
+; X als neuesten Eintrag oben in den Verlauf (HIST, 7 Zahlen); die
+; älteren rücken nach unten, der älteste fällt heraus.
 add_history:
  ; Einträge nach unten schieben, neuester oben
  mov si,HIST+(HIST_MAX-1)*12-1
@@ -1485,6 +1626,7 @@ add_history:
 .d:
  ret
 
+; ( : offene Klammer (80h) auf den Operatorstapel, neue Zahl beginnt bei 0
 k_lp:
  mov bx,[S_OSP]
  cmp bx,OPS_MAX
@@ -1499,6 +1641,8 @@ k_lp:
 .d:
  ret
 
+; ) : nur wenn eine Klammer offen ist: alles bis zur Klammer ausrechnen,
+; Klammer entfernen, Ergebnis nach X
 k_rp:
  ; gibt es eine offene Klammer?
  mov bx,[S_OSP]
@@ -1528,6 +1672,9 @@ k_rp:
 .d:
  ret
 
+; % : nach + oder - ist x% Prozent vom linken Wert (200 + 10 % = 220),
+; sonst einfach x/100. FC lädt eine Konstante, F2 ruft fdiv mit
+; Quelle/Ziel auf (Makros aus fmath.inc).
 k_pct:
  call finalize
  mov bx,[S_OSP]
@@ -1550,7 +1697,8 @@ k_pct:
  mov byte [S_PEND],0
  ret
 
-; einstellige Funktion BP auf X anwenden
+; einstellige Funktion: BP = Routine (SI = Argument, BX = Ergebnis),
+; angewendet auf X. UNARY f bzw. UNARY2 f,g (g mit 2nd) springen hierher.
 unary:
  call finalize
  mov si,X
@@ -1571,6 +1719,8 @@ unary:
  jmp unary
 %endmacro
 
+; Funktionstasten der wissenschaftlichen Ansicht; mit 2nd die zweite
+; Belegung: 10^x -> 2^x, log10 -> log2, sin -> arcsin usw.
 k_x2:
  UNARY f_sq
 k_x3:
@@ -1604,16 +1754,18 @@ k_ex:
  jne .yx
  UNARY fexp
 .yx:
- mov al,6
+ mov al,6                        ; 2nd: y^x als Rechenzeichen
  jmp binop
 k_ln:
  cmp byte [S_2ND],0
  jne .ly
  UNARY fln
 .ly:
- mov al,8
+ mov al,8                        ; 2nd: log zur Basis y
  jmp binop
 
+; kleine Hilfsfunktionen für UNARY (SI = x, BX = Ergebnis):
+; x², x³, 1/x, Kubikwurzel, 10^x und 2^x (über fpow mit Basis aus Konstante)
 f_sq:
  mov di,si
  jmp fmul
@@ -1678,7 +1830,7 @@ f_basex:
  pop di
  ret
 
-; Konstanten
+; Konstante CS:SI nach X laden (π, e) - beendet eine Eingabe
 load_x:
  mov bx,X
  call cload
@@ -1692,6 +1844,7 @@ k_pi:
 k_e:
  mov si,c_e
  jmp load_x
+; Rand: Zufallszahl 0 <= x < 1 nach X
 k_rand:
  mov bx,X
  call frand
@@ -1700,7 +1853,7 @@ k_rand:
  mov byte [S_PEND],0
  ret
 
-; Speicher
+; Speicher MEM: mc löschen, m+ / m- X addieren/abziehen, mr abrufen
 k_mc:
  mov bx,MEM
  jmp fzero
@@ -1721,6 +1874,7 @@ k_mr:
  mov byte [S_PEND],0
  ret
 
+; 2nd und Rad/Grad: Schalter umlegen, Tastenbeschriftung neu zeichnen
 k_2nd:
  xor byte [S_2ND],1
  jmp redraw_full
@@ -1729,7 +1883,13 @@ k_rad:
  jmp redraw_full
 
 ; ------------------------------------------------------------ Umrechnen
-; CS:SI = Kategorieeintrag
+; Kategorien (Länge, Fläche, ...) stehen in cat_table (consts.inc), je
+; 6 Bytes: Wort Name, Wort erste Einheit (Index in unit_factors/unit_names),
+; Byte Anzahl Einheiten, Byte 1 = Temperatur (eigene Formeln).
+; S_CAT = Kategorie, S_UF = Einheit "Von", S_UT = Einheit "Nach" (jeweils
+; Nummer innerhalb der Kategorie). Gerechnet wird über die Grundeinheit:
+; Wert * Faktor(Von) / Faktor(Nach).
+; CS:SI = Eintrag der aktuellen Kategorie
 cat_ptr:
  mov al,[S_CAT]
  xor ah,ah
@@ -1740,6 +1900,8 @@ cat_ptr:
  add si,ax                       ; *6
  add si,cat_table
  ret
+; < > bei "Umrechnen": vorige/nächste Kategorie (im Kreis), dann die
+; ersten beiden Einheiten als Von/Nach wählen (cat_reset)
 k_catp:
  dec byte [S_CAT]
  jns .ok
@@ -1755,7 +1917,8 @@ cat_reset:
  mov byte [S_UF],0
  mov byte [S_UT],1
  ret
-; AL-Feld (S_UF/S_UT) in BX um DL (+1/-1) drehen
+; Einheit drehen: BX = S_UF oder S_UT, DL = +1/-1, im Kreis innerhalb
+; der Anzahl Einheiten der Kategorie
 unit_step:
  call cat_ptr
  mov cl,[cs:si+4]                ; Anzahl
@@ -1772,6 +1935,7 @@ unit_step:
 .s:
  mov [bx],al
  ret
+; < > bei "Von" und "Nach": Einheit wechseln
 k_fromp:
  mov bx,S_UF
  mov dl,-1
@@ -1788,6 +1952,8 @@ k_ton:
  mov bx,S_UT
  mov dl,1
  jmp unit_step
+; Tauschen: das umgerechnete Ergebnis wird der neue Wert, Von und Nach
+; werden vertauscht
 k_swap:
  call finalize
  call conv_calc
@@ -1801,7 +1967,8 @@ k_swap:
  mov byte [S_PEND],0
  ret
 
-; aktuellen Wert (auch während der Eingabe) -> TX3
+; aktueller Wert -> TX3: während der Eingabe direkt aus dem Text (damit die
+; Umrechnung schon beim Tippen mitläuft), sonst X
 cur_value:
  cmp byte [S_ENT],0
  je .x
@@ -1815,7 +1982,9 @@ cur_value:
  mov bx,TX3
  jmp fcopy
 
-; TX3 umrechnen -> CONVR
+; TX3 umrechnen -> CONVR. Normale Kategorien über die Faktoren; Temperatur
+; (Einheiten 0 °C, 1 °F, 2 K) über Kelvin: °C+273,15, (°F+459,67)/1,8 und
+; zurück entsprechend.
 conv_calc:
  call cur_value
  call cat_ptr
@@ -1864,7 +2033,8 @@ conv_calc:
  FCPY TX3,CONVR
  ret
 
-; AL = Einheit in der Kategorie -> TX1 = Faktor; CS:SI Name in [S_TMP2]
+; AL = Einheit in der Kategorie -> TX1 = ihr Faktor zur Grundeinheit
+; (12-Byte-Zahl aus unit_factors); AX = Index der Einheit insgesamt
 unit_factor:
  xor ah,ah
  add ax,[S_TMP]
@@ -1878,7 +2048,7 @@ unit_factor:
  pop ax
  ret
 
-; AL = Einheit -> CS:SI = Name
+; AL = Einheit -> CS:SI = ihr Name (über die Zeigertabelle unit_names)
 unit_name:
  push ax
  call cat_ptr
@@ -1890,7 +2060,8 @@ unit_name:
  mov si,[cs:unit_names+si]
  ret
 
-; Inhalt der Zwischenablage: angezeigter Text
+; Bearbeiten > Kopieren: die Anzeige als Text (wie gezeichnet, mit
+; Tausenderpunkten) als Textobjekt in die Zwischenablage (g1clip.inc)
 copy_display:
  call make_display
  mov si,DSTR
@@ -1900,30 +2071,37 @@ copy_display:
  ret
 
 ; ============================================================ Zeichnen
-%define KX   0x600
-%define KY   0x602
-%define KW   0x604
-%define KH   0x606
-%define KC   0x608
-%define KS   0x60A
-%define KBG  0x60C
-%define KFG  0x60E
+; Alles wird in Feldkoordinaten (0..420, 0..280) gezeichnet; der GState ist
+; vorher mit xf_setup auf Fenstergröße skaliert. Gezeichnet wird entweder
+; vom System (MSG_VIS_DRAW, GState in BP) oder direkt nach einem Tasten-
+; druck (begin_direct holt einen eigenen GState, end_direct gibt ihn frei).
+; Der GState steht während des Zeichnens immer in S_GS.
+;
+; Hilfswerte im Zustandsblock:
+%define KX   0x600             ; Taste: links
+%define KY   0x602             ;        oben
+%define KW   0x604             ;        Breite
+%define KH   0x606             ;        Höhe
+%define KC   0x608             ;        Tastencode
+%define KS   0x60A             ;        Stil (ST_...)
+%define KBG  0x60C             ;        Füllfarbe (logisch)
+%define KFG  0x60E             ;        Schriftfarbe (logisch)
 %define LX   0x610             ; Textlage
 %define LY   0x612
 %define LSZ  0x614             ; Grundgröße
 %define LPASS 0x616            ; 0 messen, 1 zeichnen
 %define LW   0x618             ; gemessene Breite
-%define LCX  0x61A
-%define LCY  0x61C
+%define LCX  0x61A             ; Mitte der Beschriftung x
+%define LCY  0x61C             ; Mitte der Beschriftung y
 %define RSZ  0x61E             ; Größe des Laufs
 %define RYO  0x620             ; Höhenversatz des Laufs
 %define DH   0x622             ; Höhe der Anzeige
-%define GA   0x624             ; Hilfswerte für Linien
-%define GB   0x626
-%define GC   0x628
-%define GD   0x62A
-%define GT   0x62C
-%define GN   0x62E
+%define GA   0x624             ; Hilfswerte für Linien: Start x
+%define GB   0x626             ;   Start y
+%define GC   0x628             ;   Ende x
+%define GD   0x62A             ;   Ende y
+%define GT   0x62C             ;   Strichstärke (auch Radius in pill)
+%define GN   0x62E             ;   Schrittzahl
 ; Skalierung auf die Fenstergröße (xf_setup): das 420x280-Feld so groß wie
 ; möglich, unverzerrt und mittig. Faktor als WWFixed (Ganzzahl XS_HI,
 ; Nachkomma XS_LO), XTX/XTY = Lage der Feldecke im Dokument.
@@ -1937,14 +2115,18 @@ copy_display:
 %define PX0  0x68E             ; Taste in Bildpunkten (pill_dev)
 %define PY0  0x690
 %define PX1  0x692
-%define PH   0x694
-%define PJ   0x696
+%define PH   0x694             ; Durchmesser in Bildpunkten
+%define PJ   0x696             ; aktuelle Zeile
 %define PIN  0x698             ; Einzug der Zeile
 %define PRS  0x69A             ; Beginn des Laufs gleicher Einzüge
-%define PRI  0x69C
+%define PRI  0x69C             ; Einzug des laufenden Laufs (FFFFh = keiner)
 %define XLW  0x69E             ; Fenstergröße beim letzten Zeichnen
 %define XLH  0x6A0
 
+; Direkt zeichnen (außerhalb von MSG_VIS_DRAW): nur wenn das Fenster offen
+; ist. Das Vis-Objekt per MSG_VIS_VUP_CREATE_GSTATE (2063h, ObjMessage mit
+; Antwort) nach einem GState für sein Fenster fragen, dann skalieren.
+; CF=1: kein GState (nichts zeichnen).
 begin_direct:
  call win_open
  jz .no
@@ -1953,11 +2135,11 @@ begin_direct:
  push bp
  mov ds,[S_DG]
  mov bx,VIS_RES
- KCALL 150
+ KCALL 150                       ; GeodeGetResourceHandle -> BX
  mov si,VIS_CHUNK
  mov ax,0x2063
- mov di,0x8080
- KCALL 169
+ mov di,0x8080                   ; MF_CALL | MF_FIXUP_DS
+ KCALL 169                       ; ObjMessage; GState kommt in BP
  mov di,bp
  pop bp
  pop si
@@ -1972,6 +2154,7 @@ begin_direct:
  stc
  ret
 
+; selbst geholten GState freigeben (KCALL 212 = GrDestroyState)
 end_direct:
  push di
  mov di,[S_GS]
@@ -1979,6 +2162,7 @@ end_direct:
  pop di
  ret
 
+; alles neu zeichnen (Ansicht-, Farb- oder Größenwechsel, 2nd, Rad)
 redraw_full:
  call begin_direct
  jc .d
@@ -1987,6 +2171,8 @@ redraw_full:
 .d:
  ret
 
+; nach einer Taste nur neu zeichnen, was sich ändern kann: Anzeige,
+; AC/C und Rechenzeichen (Hervorhebung), linkes Feld (Verlauf/Umrechnung)
 redraw_dyn:
  call begin_direct
  jc .d
@@ -1997,6 +2183,7 @@ redraw_dyn:
 .d:
  ret
 
+; ganzes Fenster: grauer Rand, schwarzes Feld, Anzeige, Tasten, linkes Feld
 paint_all:
  ; Fläche rings um das Rechnerfeld in Fenstergrau (das Feld steht mittig,
  ; das Fenster kann breiter oder höher sein)
@@ -2028,6 +2215,7 @@ paint_all:
  call paint_keys
  jmp paint_panel
 
+; linkes Feld je nach Ansicht: Verlauf (Standard), Umrechnung, sonst nichts
 paint_panel:
  cmp byte [S_MODE],0
  jne .c
@@ -2040,7 +2228,10 @@ paint_panel:
  ret
 
 ; ------------------------------------------------------------ Grafik
-; logische Farbe AL -> Fläche / Text
+; Dünne Hüllen um die Kernel-Grafik: sie holen den GState aus S_GS und
+; sichern die Register, damit die Zeichenroutinen frei rechnen können.
+; logische Farbe AL -> Fläche (KCALL 355 GrSetAreaColor)
+;                    / Text  (KCALL 359 GrSetTextColor)
 g_area:
  push ax
  push bx
@@ -2063,7 +2254,9 @@ g_textcol:
  pop bx
  pop ax
  ret
-; AL logisch -> AX/BX wie GrSetAreaColor
+; logische Farbe AL -> AX/BX wie GrSetAreaColor sie erwartet:
+; 16 Farben: AL = Farbindex (AH = 0); Echtfarben: AL = Rot, AH = 80h
+; (Kennung "RGB"), BL = Grün, BH = Blau. col_tab hat je 4 Bytes.
 color_regs:
  xor ah,ah
  mov bx,ax
@@ -2084,7 +2277,8 @@ color_regs:
  pop ax
  ret
 
-; Rechteck AX,BX - CX,DX füllen
+; Rechteck AX,BX (links/oben) - CX,DX (rechts/unten) mit der Flächenfarbe
+; füllen (KCALL 336 = GrFillRect)
 g_rect:
  push ax
  push bx
@@ -2104,7 +2298,7 @@ g_rect:
  pop ax
  ret
 
-; Schrift Sans, Größe DX
+; Schrift URW Sans, Größe DX Punkt (KCALL 366 = GrSetFont)
 g_font:
  push ax
  push bx
@@ -2126,7 +2320,8 @@ g_font:
  pop ax
  ret
 
-; Text DS:SI, Länge CX an AX,BX
+; Text DS:SI, Länge CX an AX,BX (linke obere Ecke) zeichnen
+; (KCALL 330 = GrDrawText)
 g_text:
  push ax
  push bx
@@ -2148,7 +2343,10 @@ g_text:
  pop ax
  ret
 
-; Breite von DS:SI (CX Zeichen) bei Größe DX -> AX
+; Breite von DS:SI (CX Zeichen) bei Größe DX -> AX.
+; Gerechnet mit der Breitentabelle fw_table (1/250 Geviert je Zeichen,
+; erzeugt aus den Helvetica-Maßen): Summe(Breite * Größe) / 250.
+; So geht das Messen ohne GState und ist überall gleich.
 measure_ds:
  push bx
  push cx
@@ -2194,7 +2392,10 @@ measure_ds:
  pop bx
  ret
 
-; Füllfarbe gesetzt; abgerundete Fläche KX,KY,KW,KH
+; Taste als abgerundete Fläche ("Pille") KX,KY,KW,KH füllen, Füllfarbe
+; ist gesetzt. Bei Maßstab genau 1 aus fertigen Zeilentabellen
+; (pill_r12/15/19 in layout.inc: je Zeile Abstand, Höhe, halbe Breite),
+; sonst in voller Bildschirmauflösung (pill_dev).
 pill:
  cmp word [XS_HI],1              ; Faktor genau 1: fertige Tabellen
  jne pill_dev
@@ -2553,7 +2754,9 @@ isqrt32:
  pop bx
  ret
 
-; dicke Linie (GA,GB)-(GC,GD), Stärke GT, Füllfarbe gesetzt
+; dicke Linie (GA,GB)-(GC,GD), Stärke GT, Füllfarbe gesetzt.
+; In N Schritten (N = längere Achse) wird je ein kleines Quadrat der
+; Kantenlänge GT gesetzt - ergibt ×, ÷-Punkte, Wurzelhaken usw.
 thick_line:
  mov ax,[GC]
  sub ax,[GA]
@@ -2606,7 +2809,7 @@ thick_line:
  jbe .l
  ret
 
-; Strichstärke für Größe AX -> GT
+; Strichstärke für Schriftgröße AX -> GT (Größe/12, mindestens 2)
 stroke_for:
  push dx
  mov bx,12
@@ -2623,7 +2826,11 @@ stroke_for:
 ; ------------------------------------------------------------ Beschriftung
 ; Markup: ^ hoch, _ tief (jeweils umschalten), 7 = Wurzelzeichen, 0Fh = Pi,
 ; 1..6 als erstes Zeichen: Rechenzeichen als Grafik.
-; CS:SI Text, LCX/LCY Mitte, LSZ Größe, Textfarbe gesetzt
+; Beispiele: 'x^2' = x², 'log_10' = log₁₀, '^3^',7,'x' = ³√x.
+; CS:SI Text, LCX/LCY Mitte, LSZ Größe, Textfarbe gesetzt.
+; Zwei Durchgänge: erst messen (LPASS=0, Gesamtbreite in LX), dann mittig
+; um LCX zeichnen (LPASS=1). Die Grundlinie liegt TXT_YC % der Größe über
+; der Mitte.
 draw_label:
  mov al,[cs:si]
  cmp al,7
@@ -2655,7 +2862,9 @@ draw_label:
 .ret:
  ret
 
-; Läufe gleicher Art nach LSTR kopieren und messen/zeichnen; LX wandert
+; Text in "Läufe" gleicher Art zerlegen (normal, hochgestellt, tiefgestellt;
+; Sonderzeichen einzeln). Jeder Lauf wird nach LSTR kopiert, gemessen und
+; im zweiten Durchgang gezeichnet; LX wandert nach rechts.
 label_runs:
  xor dx,dx                       ; DL = Art (0 normal, 1 hoch, 2 tief)
 .run:
@@ -2738,7 +2947,9 @@ label_runs:
 .end:
  ret
 
-; DL = Art -> RSZ, RYO (AL bleibt)
+; Art DL -> RSZ (Schriftgröße des Laufs) und RYO (Versatz nach oben/unten):
+; hoch-/tiefgestellt 62 % groß, hoch 6 % höher, tief 48 % tiefer.
+; AL bleibt erhalten.
 run_size:
  push ax
  push dx
@@ -2776,7 +2987,8 @@ run_size:
  pop ax
  ret
 
-; Wurzelzeichen an LX (Breite 0,6 Größe)
+; Wurzelzeichen an LX (Breite 0,6 Größe): Haken aus zwei dicken Linien
+; A-B-C und waagerechtem Balken C-D. Im Messdurchgang nur LX weiterrücken.
 draw_radical:
  mov ax,[RSZ]
  mov bx,60
@@ -2850,7 +3062,7 @@ draw_radical:
  mov ax,[GN]
  add [LX],ax
  ret
-; LX + GN*CX/100 -> AX
+; LX + GN*CX/100 -> AX (Punkt in Prozent der Zeichenbreite)
 frac_x:
  mov ax,[GN]
  mul cx
@@ -2858,7 +3070,7 @@ frac_x:
  div bx
  add ax,[LX]
  ret
-; LY + RYO + RSZ*AX/100 -> AX
+; LY + RYO + RSZ*AX/100 -> AX (Punkt in Prozent der Schriftgröße)
 frac_y:
  mul word [RSZ]
  mov bx,100
@@ -2867,7 +3079,8 @@ frac_y:
  add ax,[RYO]
  ret
 
-; Pi an LX (Breite 0,58 Größe)
+; π an LX (Breite 0,8 Größe): Querbalken und zwei Beine aus Rechtecken
+; (die Schrift hat kein schönes π)
 draw_pi:
  mov ax,[RSZ]
  mov bx,80
@@ -2912,7 +3125,9 @@ draw_pi:
  add [LX],ax
  ret
 
-; Rechenzeichen AL (1 mal, 2 geteilt, 3 minus, 4 plus, 5 gleich, 6 plusminus)
+; Rechenzeichen AL (1 mal, 2 geteilt, 3 minus, 4 plus, 5 gleich,
+; 6 plusminus) als Grafik um LCX/LCY, Größe LSZ: gleich dicke Striche wie
+; beim iPhone statt der dünnen Schriftzeichen. GN = halbe Strichlänge.
 draw_glyph:
  push ax
  mov ax,[LSZ]
@@ -3046,6 +3261,11 @@ draw_glyph:
  add cx,[GT]
  jmp g_rect
 
+; Anzeigetext nach DSTR, Länge nach S_TMP2:
+;  - nach einem Fehler "Fehler"/"Error",
+;  - ohne laufende Eingabe X über ftoa (9 bzw. 14 Stellen),
+;  - während der Eingabe der getippte Text mit Tausendertrennung
+;    (GRP_CH alle drei Ziffern vor dem Komma) und DEC_CH als Komma.
 ; ------------------------------------------------------------ Anzeige
 ; DSTR füllen, Länge -> [S_TMP2]
 make_display:
@@ -3087,7 +3307,7 @@ make_display:
  jb .c2
  cmp al,'9'
  ja .c2
- inc dx
+ inc dx                          ; Ziffern vor dem Komma
 .c2:
  loop .c
 .cnt:
@@ -3129,6 +3349,10 @@ make_display:
  mov [S_TMP2],ax
  ret
 
+; Anzeige oben rechts zeichnen: Fläche löschen (Höhe DH), Text
+; rechtsbündig an x = 408. Ist er breiter als 396, wird die Schrift in
+; 2er-Schritten kleiner (bis 14). In der wissenschaftlichen Ansicht links
+; davor klein "Rad" (Bogenmaß) und "M" (Speicher belegt).
 paint_display:
  mov word [DH],54
  mov word [LSZ],36
@@ -3194,7 +3418,7 @@ paint_display:
  sub bx,20
  call g_text
 .m:
- cmp word [MEM+6],0
+ cmp word [MEM+6],0              ; Speicher <> 0?
  je .d
  mov si,txt_m
  mov cx,1
@@ -3206,7 +3430,8 @@ paint_display:
 .d:
  ret
 
-; CS:SI (CX Zeichen) nach LSTR kopieren -> DS:SI = LSTR
+; CS:SI (CX Zeichen) nach LSTR kopieren -> DS:SI = LSTR (GrDrawText
+; braucht den Text im Datensegment)
 text_cs:
  push ax
  push cx
@@ -3224,7 +3449,8 @@ text_cs:
  pop ax
  mov si,LSTR
  ret
-; nullterminierter CS:SI -> LSTR, CX = Länge
+; nullterminierten Text CS:SI nach LSTR kopieren -> DS:SI = LSTR,
+; CX = Länge
 zstr_cs:
  push ax
  push di
@@ -3245,6 +3471,7 @@ zstr_cs:
  ret
 
 ; ------------------------------------------------------------ Tasten
+; alle Tasten der aktuellen Ansicht zeichnen (Tabelle aus layout_ptr)
 paint_keys:
  call layout_ptr
  mov cl,[cs:si]
@@ -3260,7 +3487,8 @@ paint_keys:
  loop .l
  ret
 
-; nur Tasten, deren Aussehen sich mit der Eingabe ändert
+; nur Tasten, deren Aussehen sich mit der Eingabe ändert: AC/C und die
+; Rechenzeichen + - × ÷ = (wartendes Zeichen weiß hinterlegt)
 paint_dyn_keys:
  call layout_ptr
  mov cl,[cs:si]
@@ -3285,7 +3513,11 @@ paint_dyn_keys:
  loop .l
  ret
 
-; CS:SI = Tasteneintrag
+; eine Taste zeichnen, CS:SI = Tasteneintrag (x, y, Breite, Höhe, Code,
+; Stil). Farben nach Stil (style_cols); gedrückt heller (style_press);
+; wartendes Rechenzeichen weiß mit oranger Schrift; 2nd eingeschaltet
+; hellgrau. Dann Pille, darauf die Beschriftung mittig (bei der breiten
+; 0-Taste links über dem ersten Kreis).
 draw_key:
  mov ax,[cs:si]
  mov [KX],ax
@@ -3368,7 +3600,9 @@ draw_key:
  call key_label
  jmp draw_label
 
-; Schriftgröße für die Taste -> AX
+; Schriftgröße für die Taste -> AX: π 18, kleine Knöpfe 12; Standard:
+; Ziffern/Zeichen 20, AC ± % 17; wissenschaftlich: Zeichen 16, Ziffern 14,
+; Funktionen 11
 key_size:
  mov ax,18
  cmp byte [KC],K_PI
@@ -3396,7 +3630,9 @@ key_size:
 .d:
  ret
 
-; AL = Code -> CS:SI = Beschriftung
+; AL = Tastencode -> CS:SI = Beschriftung. AC zeigt "C" während der
+; Eingabe, Rad zeigt "Rad" oder "Grad", mit 2nd gilt die zweite Belegung
+; aus lbl2_tab, sonst lbl_tab.
 key_label:
  cmp al,K_AC
  jne .r
@@ -3436,6 +3672,9 @@ key_label:
  ret
 
 ; ------------------------------------------------------------ Verlauf
+; linkes Feld der Standardansicht: Überschrift "Verlauf", darunter die
+; letzten Ergebnisse rechtsbündig an x = 216, Zeilenabstand 28, das
+; neueste weiß, ältere grau; leer: Hinweis "Ergebnisse erscheinen hier."
 paint_history:
  mov al,CL_BG
  call g_area
@@ -3501,8 +3740,7 @@ paint_history:
 .d:
  ret
 
-; ------------------------------------------------------------ Umrechnen
-; Zeile löschen: AX,BX - CX,DX
+; Fläche AX,BX - CX,DX in Hintergrundfarbe löschen
 clr_rect:
  push ax
  mov al,CL_BG
@@ -3510,7 +3748,8 @@ clr_rect:
  pop ax
  jmp g_rect
 
-; zentrierten Text CS:SI (nullterminiert) bei Größe DX, Mitte 113, Höhe BX
+; Text CS:SI (nullterminiert) bei Größe DX waagerecht mittig um x = 113
+; (Mitte des linken Felds) auf Höhe BX zeichnen
 center_cs:
  push bx
  push dx
@@ -3525,6 +3764,10 @@ center_cs:
  pop bx
  jmp g_text
 
+; linkes Feld der Ansicht Umrechnen: drei Zeilen mit < Name > (Kategorie,
+; Von, Nach), unter "Von" der eingegebene Wert, unter "Nach" das Ergebnis
+; in Orange, darunter der Knopf Tauschen. Erst die Textflächen löschen
+; (die Knöpfe selbst zeichnet paint_keys).
 paint_conv:
  mov ax,0
  mov bx,56
@@ -3633,7 +3876,7 @@ paint_conv:
  ret
 
 ; ============================================================ Tabellen
-; logische Farben: 16-Farben-Index, R, G, B
+; logische Farben (CL_...): 16-Farben-Index, R, G, B
 col_tab:
  db 0, 0x00,0x00,0x00            ; Hintergrund
  db 8, 0x3C,0x3C,0x3C            ; Zifferntasten
@@ -3647,6 +3890,7 @@ col_tab:
  db 14,0xFC,0xC7,0x8E            ; Rechenzeichen gedrückt
  db 7, 0x8E,0x8E,0x93            ; Nebentext
  db 7, 0xAA,0xAA,0xAA            ; Fenstergrau unter dem Rechnerfeld
+; je Stil (ST_...): Füllfarbe, Schriftfarbe / Füllfarbe beim Drücken
 style_cols:
  db CL_NUM,CL_WHITE, CL_FN,CL_BLACK, CL_OP,CL_WHITE, CL_SCI,CL_WHITE, CL_NUM,CL_WHITE
 style_press:
@@ -3659,6 +3903,7 @@ lbl_tab:
  dw l_mc,l_mp,l_mm,l_mr,l_2nd,l_x2,l_x3,l_xy,l_ex,l_10x,l_inv,l_sqrt,l_cbrt
  dw l_yroot,l_ln,l_log,l_fact,l_sin,l_cos,l_tan,l_e,l_ee,lbl_rad,l_sinh,l_cosh
  dw l_tanh,l_pi,l_rand,l_bs,l_lt,l_gt,l_lt,l_gt,l_lt,l_gt,l_swap
+; zweite Belegung (2nd): Tastencode, Zeiger auf Beschriftung; Ende FFh
 lbl2_tab:
  db K_EX
  dw l2_yx
@@ -3681,6 +3926,7 @@ lbl2_tab:
  db K_TANH
  dw l2_atanh
  db 0xff
+; Beschriftungstexte (Markup siehe draw_label; 1..6 = Rechenzeichen-Grafik)
 l_0: db '0',0
 l_1: db '1',0
 l_2: db '2',0
@@ -3775,6 +4021,7 @@ ctrl_map:
  db 0x2f,K_DIV                   ; Ziffernblock geteilt (FF2Fh, gemessen)
  db 0
 
+; feste Texte je Sprache
 %ifdef LANG_EN
 txt_error: db 'Error'
 txt_error_end:
@@ -3799,9 +4046,10 @@ txt_to: db 'Nach',0
 clip_name: db 'Rechner',0
 %endif
 
-%include "consts.inc"
-%include "layout.inc"
-%include "g1clip.inc"
-%include "berkwidth.inc"
-%include "logo.inc"
-G1_FINISH
+; erzeugte und übernommene Daten:
+%include "consts.inc"      ; Konstanten, Einheiten, Kategorien (tools/gen_consts.py)
+%include "layout.inc"      ; Tastenlagen, Schriftbreiten, Pillen (tools/gen_consts.py)
+%include "g1clip.inc"      ; Text in die Zwischenablage (aus GeoZeit)
+%include "berkwidth.inc"   ; Zeichenbreiten Berkeley 10/12 für den Info-Dialog
+%include "logo.inc"        ; JME-Logo 72x72 (tools/make_logo.py)
+G1_FINISH                  ; Ende des Programms (Makro des SDK)

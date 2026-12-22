@@ -14,6 +14,21 @@
 ; Einstellig:  SI = x, BX = Ergebnis.  Alle Register bleiben erhalten.
 ; Fehler (Überlauf, Definitionsbereich) setzen das Byte [S_ERR].
 ; Konstanten liegen im Codesegment und werden mit cload geholt.
+;
+; Beispiel: 1,0 hat Mantisse 8000 0000 0000 0000h und Exponent 1
+; (0,5 * 2^1); 3,0 = C000...h mit Exponent 2.
+;
+; Zum Rechnen werden die Zahlen in "Arbeitsblöcke" (WA, WB) geladen: wie FN,
+; aber mit einem zusätzlichen Schutzwort unterhalb der Mantisse (+0), das
+; die Bits hält, die beim Schieben herausfallen. st_work rundet damit auf
+; 64 Bit. Aufbau Arbeitsblock: +0 Schutz, +2..+9 m0..m3, +10 Exponent,
+; +12 Vorzeichen.
+;
+; Die höheren Funktionen (exp, ln, sin ...) nutzen Zwischenspeicher T(n)
+; im Zustandsblock; jede Funktion hat eigene Nummern, damit sie sich
+; gegenseitig aufrufen können, ohne sich zu überschreiben.
+; Reihen brechen ab, sobald das neue Glied 68 Zweierpotenzen kleiner als
+; die Summe ist (mehr als die 64 Bit der Mantisse).
 
 %define WA    0x00          ; Arbeitsblock A: Schutzwort, m0..m3, Exp, Vz
 %define WB    0x10          ; Arbeitsblock B
@@ -31,9 +46,15 @@
 %define V_GAM   0x4A         ; Byte: Flags Gamma
 %define V_SEED  0x4C         ; Dword: Zufallszahl
 
-%define FN_EXP 8
-%define FN_SGN 10
+%define FN_EXP 8              ; Lage des Exponenten in einer FN-Zahl
+%define FN_SGN 10             ; Lage des Vorzeichens
 
+; Kurzschreibweisen für Aufrufe:
+;  F2 f,a,b,e   e := f(a, b)      (zweistellig, z. B. F2 fmul,X,TX1,X)
+;  F1 f,a,e     e := f(a)         (einstellig)
+;  FC k,e       e := Konstante k aus dem Codesegment
+;  FI n,e       e := ganze Zahl n
+;  FCPY a,e     e := a
 %macro F2 4
  mov si,%2
  mov di,%3
@@ -62,6 +83,8 @@
  call fcopy
 %endmacro
 
+; alle Register sichern / wiederherstellen (die Rechenroutinen verändern
+; nach außen kein Register)
 %macro PUSHALL 0
  push ax
  push bx
@@ -102,6 +125,7 @@ cload:
  pop cx
  ret
 
+; FN SI -> BX kopieren (6 Wörter)
 fcopy:
  cmp si,bx
  je .same
@@ -117,7 +141,7 @@ fcopy:
 .same:
  ret
 
-fzero:                          ; BX = 0
+fzero:                          ; BX := 0
  push ax
  xor ax,ax
  mov [bx],ax
@@ -129,7 +153,7 @@ fzero:                          ; BX = 0
  pop ax
  ret
 
-fneg:                           ; SI -> BX = -x
+fneg:                           ; SI -> BX = -x (0 bleibt ohne Vorzeichen)
  call fcopy
  cmp word [bx+6],0
  je .z
@@ -137,6 +161,7 @@ fneg:                           ; SI -> BX = -x
 .z:
  ret
 
+; Betrag: SI -> BX = |x|
 fabs:
  call fcopy
  mov byte [bx+10],0
@@ -159,7 +184,10 @@ ld_work:
  mov [di+12],al
  ret
 
-; Arbeitsblock SI gerundet nach FN BX speichern
+; Arbeitsblock SI gerundet nach FN BX speichern: ist das oberste Bit des
+; Schutzworts gesetzt (Rest >= 1/2), wird aufgerundet; läuft die Mantisse
+; dabei über, wird sie 8000...h und der Exponent wächst. Exponent über
+; 16000 -> Überlauf (Fehler), unter -16000 -> 0 (zu klein).
 st_work:
  cmp word [si+8],0
  je .zero
@@ -197,7 +225,8 @@ st_work:
 .zero:
  jmp fzero
 
-; Arbeitsblock DI um CX Bits nach rechts schieben
+; Arbeitsblock DI um CX Bits nach rechts schieben (erst ganze Wörter,
+; dann einzelne Bits); ab 80 Bits bleibt nichts übrig
 shr_work:
  cmp cx,80
  jb .w
@@ -234,7 +263,9 @@ shr_work:
 .d:
  ret
 
-; Arbeitsblock SI normieren
+; Arbeitsblock SI normieren: so weit nach links schieben, bis das oberste
+; Bit der Mantisse gesetzt ist (Exponent entsprechend kleiner).
+; Ganz 0 -> Exponent 0.
 norm_work:
  mov ax,[si]
  or ax,[si+2]
@@ -272,6 +303,12 @@ norm_work:
  ret
 
 ; ------------------------------------------------------------- Addition
+; a + b: beide in WA/WB laden, die Zahl mit dem kleineren Exponenten so
+; weit nach rechts schieben, bis die Exponenten gleich sind. Gleiche
+; Vorzeichen: Mantissen addieren (Übertrag -> 1 Bit nach rechts,
+; Exponent +1). Ungleiche: abziehen; wird es negativ, Zweierkomplement
+; bilden und das Vorzeichen des anderen Werts nehmen; dann normieren.
+; fsub ist fadd mit umgedrehtem Vorzeichen von b.
 fsub:
  PUSHALL
  push di
@@ -291,12 +328,12 @@ fadd:
  mov di,WB
  call ld_work
 fadd_core:
- cmp word [WA+8],0
+ cmp word [WA+8],0               ; a = 0? Ergebnis b
  jne .anz
  mov si,WB
  jmp .store
 .anz:
- cmp word [WB+8],0
+ cmp word [WB+8],0               ; b = 0? Ergebnis a
  jne .both
  mov si,WA
  jmp .store
@@ -306,15 +343,15 @@ fadd_core:
  mov ax,[WA+10]
  cmp ax,[WB+10]
  jge .ord
- xchg si,di
+ xchg si,di                      ; SI = größerer Exponent
 .ord:
  mov cx,[si+10]
- sub cx,[di+10]
+ sub cx,[di+10]                  ; CX = Exponentenunterschied
  push si
- call shr_work
+ call shr_work                   ; kleinere Zahl angleichen
  pop si
  mov al,[si+12]
- cmp al,[di+12]
+ cmp al,[di+12]                  ; gleiches Vorzeichen?
  jne .sub
  mov ax,[di]
  add [si],ax
@@ -327,7 +364,7 @@ fadd_core:
  mov ax,[di+8]
  adc [si+8],ax
  jnc .store
- rcr word [si+8],1
+ rcr word [si+8],1               ; Übertrag oben wieder einschieben
  rcr word [si+6],1
  rcr word [si+4],1
  rcr word [si+2],1
@@ -345,7 +382,7 @@ fadd_core:
  sbb [si+6],ax
  mov ax,[di+8]
  sbb [si+8],ax
- jnc .subok
+ jnc .subok                      ; kein Unterlauf: fertig
  not word [si]
  not word [si+2]
  not word [si+4]
@@ -366,6 +403,12 @@ fadd_core:
  ret
 
 ; ------------------------------------------------------------ Multiplikation
+; a * b: die beiden 64-Bit-Mantissen (je 4 Wörter) Wort für Wort
+; miteinander multiplizieren ("Schulmethode", 16 Teilprodukte mit MUL) und
+; in das 128-Bit-Produkt WP (8 Wörter) addieren. Die oberen 4 Wörter sind
+; die neue Mantisse, das Wort darunter das Schutzwort. Exponenten werden
+; addiert, Vorzeichen XOR. Ist das oberste Bit nicht gesetzt (Produkt
+; < 1/2), wird um ein Bit nachgeschoben.
 fmul:
  PUSHALL
  push di
@@ -387,22 +430,22 @@ fmul:
  xor ax,ax
  mov di,WP
  mov cx,8
- rep stosw
+ rep stosw                       ; WP (Produkt) auf 0
  xor si,si                      ; i*2
 .li:
  xor di,di                      ; j*2
 .lj:
  mov ax,[WA+2+si]
- mul word [WB+2+di]
+ mul word [WB+2+di]              ; DX:AX = a[i] * b[j]
  mov bx,si
  add bx,di
- add [WP+bx],ax
+ add [WP+bx],ax                  ; an Stelle i+j addieren
  adc [WP+2+bx],dx
  jnc .nc
 .pr:
  inc bx
  inc bx
- add word [WP+2+bx],1
+ add word [WP+2+bx],1            ; Übertrag weiterreichen
  jc .pr
 .nc:
  add di,2
@@ -443,6 +486,12 @@ fmul:
  ret
 
 ; ------------------------------------------------------------------ Division
+; a / b: schriftliche Division im Zweiersystem ("Schieben und
+; Abziehen"), 80 Schritte: der Rest DR startet mit der Mantisse von a; in
+; jedem Schritt wird der Quotient WP um ein Bit nach links geschoben;
+; passt b in den Rest, wird b abgezogen und das neue Quotientenbit 1.
+; Dann der Rest nach links. Exponent = Exp(a) - Exp(b) + 1, danach ggf.
+; um ein Bit normieren. b = 0 -> Fehler.
 fdiv:
  PUSHALL
  push di
@@ -479,7 +528,7 @@ fdiv:
  mov [WP+4],ax
  mov [WP+6],ax
  mov [WP+8],ax
- mov cx,80
+ mov cx,80                       ; 64 Bit Mantisse + 16 Schutzbits
 .loop:
  shl word [WP],1
  rcl word [WP+2],1
@@ -513,7 +562,7 @@ fdiv:
  mov ax,[WB+8]
  sbb [DR+6],ax
  sbb word [DR+8],0
- or word [WP],1
+ or word [WP],1                  ; Quotientenbit = 1
 .lt:
  shl word [DR],1
  rcl word [DR+2],1
@@ -797,7 +846,10 @@ fldexp:
 .d:
  ret
 
-; BX = BX * 10^CX  (CX vorzeichenbehaftet)
+; BX = BX * 10^CX  (CX vorzeichenbehaftet). Wie Potenzieren durch
+; Quadrieren: c_p10 enthält 10^1, 10^2, 10^4, 10^8 ...; für jedes gesetzte
+; Bit von |CX| wird mit dem passenden Eintrag multipliziert (bzw. bei
+; negativem CX geteilt).
 fscale10:
  PUSHALL
  or cx,cx
@@ -840,6 +892,8 @@ fscale10:
  POPALL
  ret
 
+; Ende einer höheren Funktion: Register zurück, Ergebnis aus dem
+; Zwischenspeicher nach BX kopieren
 %macro FRET 1
  POPALL
  push si
@@ -856,6 +910,9 @@ fscale10:
  FRET T(63)
 %endmacro
 ; ------------------------------------------------------------- Wurzel
+; Quadratwurzel nach Heron/Newton: Startwert = x mit halbiertem Exponent,
+; dann 7-mal  w := (x/w + w) / 2. Jeder Schritt verdoppelt die richtigen
+; Stellen; 7 Schritte reichen für 64 Bit. x < 0 -> Fehler.
 fsqrt:
  PUSHALL
  mov bx,T(0)
@@ -877,12 +934,16 @@ fsqrt:
 .l:
  F2 fdiv,T(0),T(1),T(2)
  F2 fadd,T(2),T(1),T(2)
- dec word [T(2)+8]
+ dec word [T(2)+8]               ; /2 = Exponent - 1
  FCPY T(2),T(1)
  loop .l
  FRET T(1)
 
 ; ------------------------------------------------------------- e^x
+; e^x = 2^k * e^r: k = round(x / ln 2), r = x - k*ln 2 (ln 2 in zwei
+; Teilen hi+lo, damit nichts verloren geht), |r| <= 0,35. e^r über die
+; Reihe 1 + r + r²/2! + r³/3! + ..., dann Exponent + k (fldexp).
+; |x| zu groß: Überlauf (Fehler) bzw. 0 bei großem negativem x.
 fexp:
  PUSHALL
  mov bx,T(3)
@@ -910,7 +971,7 @@ fexp:
  F2 fmul,T(3),T(4),T(4)
  F1 fround,T(4),T(4)
  mov si,T(4)
- call ftoi32
+ call ftoi32                     ; k
  mov [V_EXPK],ax
  FC c_ln2hi,T(5)
  F2 fmul,T(4),T(5),T(5)
@@ -945,6 +1006,7 @@ fexp:
  FRET T(6)
 
 ; ---------------------------------------- s + s^3/3 + s^5/5 + ... (|s| klein)
+; Reihe für artanh(s) = ln((1+s)/(1-s))/2; Grundlage für ln
 ser_atanh:
  PUSHALL
  mov bx,T(9)
@@ -974,6 +1036,9 @@ ser_atanh:
  FRET T(12)
 
 ; ------------------------------------------------------- natürlicher Log.
+; ln x: x = m * 2^e mit 1/√2 <= m < √2 (Exponent abtrennen), dann
+; ln m = 2 * artanh((m-1)/(m+1)) über ser_atanh (|s| < 0,18, schnell),
+; ln x = ln m + e * ln 2. x <= 0 -> Fehler.
 fln:
  PUSHALL
  mov bx,T(14)
@@ -986,7 +1051,7 @@ fln:
  FERR
 .ok:
  mov ax,[T(14)+8]
- mov word [T(14)+8],0
+ mov word [T(14)+8],0            ; m = Mantisse allein (0,5..1)
  push ax
  FC c_sqrth,T(15)
  mov si,T(14)
@@ -994,7 +1059,7 @@ fln:
  call fcmp
  pop dx
  cmp ax,0
- jge .m
+ jge .m                          ; m < 1/√2: m*2, e-1
  mov word [T(14)+8],1
  dec dx
 .m:
@@ -1019,7 +1084,8 @@ fln:
  F2 fadd,T(15),T(16),T(15)
  FRET T(15)
 
-; ln(1+y), genau auch für kleine y
+; ln(1+y), genau auch für kleine y: für |y| < 0,4 direkt
+; 2 * artanh(y/(2+y)), sonst ln(1+y). Für die Areafunktionen.
 flog1p:
  PUSHALL
  mov bx,T(17)
@@ -1044,6 +1110,7 @@ flog1p:
  call fldexp
  FRET T(18)
 
+; log10(x) = ln(x) * (1/ln 10), log2(x) = ln(x) * (1/ln 2)
 flog10:
  call fln
  push si
@@ -1067,7 +1134,7 @@ flog_mul:
  pop si
  ret
 
-; log_b(a): SI = a, DI = b
+; log_b(a) = ln a / ln b: SI = a, DI = b
 flogy:
  PUSHALL
  F1 fln,si,T(26)
@@ -1083,8 +1150,13 @@ flogy:
  F2 fdiv,T(26),T(27),T(26)
  FRET T(26)
 
-; ------------------------------------------------------- sin / cos / tan
-; SI = x, BX = Ergebnis, AL = 0 sin, 1 cos; AH = 1 Gradmaß
+; SI = x, BX = Ergebnis, AL = 0 sin, 1 cos; AH = 1 Gradmaß.
+; Bereichsreduktion: x = n * 90° + r mit |r| <= 45° (im Gradmaß exakt,
+; dann r ins Bogenmaß; im Bogenmaß mit π/2 in zwei Teilen hi+lo).
+; Der Quadrant n (+1 bei cos) entscheidet: gerade -> sin-Reihe von r,
+; ungerade -> cos-Reihe von r; Bit 1 von n -> Vorzeichen umdrehen.
+; Ist r nur noch Rundungsrest von x (z. B. sin 180°), wird r = 0.
+; Reihen: sin r = r - r³/3! + ..., cos r = 1 - r²/2! + ...
 sincos_core:
  PUSHALL
  mov bx,T(19)
@@ -1133,9 +1205,9 @@ sincos_core:
  call fzero
 .nosnap:
  add dx,cx
- mov [V_SCN],dx
+ mov [V_SCN],dx                  ; Quadrant (+1 bei cos)
  F2 fmul,T(19),T(19),T(23)
- test word [V_SCN],1
+ test word [V_SCN],1             ; ungerade: cos-Reihe
  jnz .cos
  FCPY T(19),T(24)
  FCPY T(19),T(25)
@@ -1166,12 +1238,13 @@ sincos_core:
  cmp cx,60
  jb .ser
 .done:
- test word [V_SCN],2
+ test word [V_SCN],2             ; Quadrant 2/3: negativ
  jz .pos
  F1 fneg,T(24),T(24)
 .pos:
  FRET T(24)
 
+; sin/cos im eingestellten Winkelmaß (S_DEG), fsin_rad immer Bogenmaß
 fsin:
  push ax
  mov al,0
@@ -1192,6 +1265,7 @@ fsin_rad:
  call sincos_core
  pop ax
  ret
+; tan = sin / cos (cos = 0, z. B. 90° -> Fehler)
 ftan:
  PUSHALL
  mov bx,T(26)
@@ -1206,6 +1280,9 @@ ftan:
  FRET T(26)
 
 ; ------------------------------------------------------------ Arcus
+; arctan im Bogenmaß: Vorzeichen abtrennen; x > 1 -> π/2 - atan(1/x);
+; x > tan 15° -> π/6 + atan((x√3 - 1)/(x + √3)). Danach ist |x| klein und
+; die Reihe x - x³/3 + x⁵/5 - ... läuft schnell.
 fatan_rad:
  PUSHALL
  mov bx,T(26)
@@ -1277,7 +1354,8 @@ fatan_rad:
 .z:
  FRET T(28)
 
-; asin im Bogenmaß
+; arcsin im Bogenmaß: asin x = atan(x / √((1-x)(1+x))); |x| = 1 -> ±π/2,
+; |x| > 1 -> Fehler
 fasin_rad:
  PUSHALL
  mov bx,T(31)
@@ -1323,6 +1401,8 @@ rad_out:
 .d:
  ret
 
+; Arcusfunktionen für die Tasten (Ergebnis im eingestellten Winkelmaß);
+; acos x = π/2 - asin x
 fatan:
  call fatan_rad
  jmp rad_out
@@ -1346,6 +1426,8 @@ facos:
  jmp rad_out
 
 ; ------------------------------------------------------- Hyperbelfunktionen
+; sinh: für |x| < 1/2 die Reihe x + x³/3! + x⁵/5! + ... (genau auch bei
+; kleinem x), sonst (e^x - e^-x) / 2. cosh = (e^|x| + e^-|x|) / 2.
 fsinh:
  PUSHALL
  mov bx,T(35)
@@ -1410,6 +1492,7 @@ fcosh:
  call fldexp
  FRET T(37)
 
+; tanh: für |x| über 23 einfach ±1 (genauer geht es nicht), sonst sinh/cosh
 ftanh:
  PUSHALL
  mov bx,T(40)
@@ -1430,6 +1513,10 @@ ftanh:
  F2 fdiv,T(41),T(42),T(41)
  FRET T(41)
 
+; Areafunktionen über log1p, damit kleine Argumente genau bleiben:
+; arsinh x = ±log1p(|x| + x²/(1+√(1+x²)))
+; arcosh x = log1p((x-1) + √((x-1)(x+1)))   (x < 1 -> Fehler)
+; artanh x = log1p(2x/(1-x)) / 2            (|x| >= 1 -> Fehler)
 fasinh:
  PUSHALL
  mov bx,T(40)
@@ -1527,7 +1614,12 @@ f_is_odd_near:
  cmp ax,ax                       ; ZF=1
  ret
 
-; x^y: SI = x, DI = y
+; x^y: SI = x, DI = y.
+; y = 0 -> 1; x = 0 -> 0 (bei y < 0 Fehler).
+; Ganzzahliges y (|y| < 2^20): genau durch fortgesetztes Quadrieren
+; (x^13 = x^8 * x^4 * x^1), negatives y -> 1 / x^|y|.
+; Sonst e^(y * ln|x|); negatives x geht nur, wenn 1/y eine ungerade ganze
+; Zahl ist (z. B. (-8)^(1/3) = -2), sonst Fehler.
 fpow:
  PUSHALL
  mov bx,T(37)
@@ -1617,7 +1709,8 @@ fpow:
 .gr:
  FRET T(40)
 
-; y-te Wurzel aus x: SI = x, DI = y
+; y-te Wurzel aus x: SI = x, DI = y -> x^(1/y). Negatives x nur bei
+; ungeradem y (³√-8 = -2), sonst Fehler.
 froot:
  PUSHALL
  cmp word [di+6],0
@@ -1655,8 +1748,10 @@ froot:
  F2 fpow,si,T(36),T(35)
  FRET T(35)
 
-; ----------------------------------------------------- Fakultät / Gamma
-; Gamma für z >= 0,5: SI -> BX (T50..T56)
+; Gamma für z >= 0,5: SI -> BX (T50..T56). Erst z durch Gamma(z) =
+; Gamma(z+1)/z hochschieben, bis w >= 20 (Produkt der Teiler in T51), dann
+; Stirling-Reihe für ln Gamma(w) mit den Korrekturgliedern c_st..., e^ und
+; durch das Produkt teilen.
 gamma_pos:
  PUSHALL
  mov bx,T(50)

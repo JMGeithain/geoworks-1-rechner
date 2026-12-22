@@ -1,20 +1,26 @@
 #!/usr/bin/env python3
-"""Convert icon/rechner.pcx into the GEOS 1 VisMoniker bitmap resources
-(taken over from Zeichensatz Tabelle)."""
+"""icon/rechner.pcx -> die sechs Programmsymbole (VisMoniker) für GeoWorks 1
+(übernommen aus der Zeichensatz Tabelle).
+
+Aufruf: build_icon.py icon/rechner.pcx out/icon  -> out/icon/mon_5.bin ...
+tools/postbuild.pl setzt sie als Ressourcen 5 bis 10 ein."""
 from pathlib import Path
 import struct
 import sys
 
+# die 16 GEOS-Grundfarben (EGA/VGA), auf die die Farben abgebildet werden
 PC_PALETTE = [
     (0, 0, 0), (0, 0, 170), (0, 170, 0), (0, 170, 170),
     (170, 0, 0), (170, 0, 170), (170, 85, 0), (170, 170, 170),
     (85, 85, 85), (85, 85, 255), (85, 255, 85), (85, 255, 255),
     (255, 85, 85), (255, 85, 255), (255, 255, 85), (255, 255, 255),
 ]
-TRANSPARENT = 0
+TRANSPARENT = 0   # Farbindex 0 im PCX = durchsichtig (Maske aus)
 # The supplied PCX uses muted monitor colors. Keep its pixel drawing intact,
 # but map the colored moniker to a clearer EGA-like palette for GeoWorks.
 ICON_RECOLOR = {}
+# Ressource -> (Breite, Höhe, Monikertyp, farbig?): 64x40 und 48x30 je
+# farbig und schwarzweiß, dazu die kleinen 64x18 / 48x14 (schwarzweiß)
 SIZES = {
     5: (64, 40, 0x46, True),
     6: (64, 40, 0x41, False),
@@ -26,6 +32,7 @@ SIZES = {
 
 
 def read_pcx(path):
+    """8-Bit-PCX (eine Ebene, RLE) lesen -> Zeilen mit Farbindizes, Palette"""
     data = path.read_bytes()
     if len(data) < 897 or data[0] != 10 or data[2] != 1 or data[3] != 8 or data[65] != 1:
         raise SystemExit("Icon muss ein 8-Bit-Indextabelle-PCX mit einer Ebene sein")
@@ -53,10 +60,12 @@ def read_pcx(path):
 
 
 def nearest(rgb):
+    """nächstliegende der 16 Grundfarben zu einer RGB-Farbe"""
     return min(range(16), key=lambda n: sum((rgb[k] - PC_PALETTE[n][k]) ** 2 for k in range(3)))
 
 
 def resize_fit(src, width, height):
+    """Bild ohne Verzerrung in width x height einpassen (mittig, Rand durchsichtig)"""
     sh, sw = len(src), len(src[0])
     scale = min(width / sw, height / sh)
     nw, nh = max(1, round(sw * scale)), max(1, round(sh * scale))
@@ -71,6 +80,8 @@ def resize_fit(src, width, height):
 
 
 def packbits(row):
+    """eine Zeile mit PackBits komprimieren (wie GEOS-Bitmaps es erwarten):
+    Wiederholungen als (257-n, Byte), sonst (n-1, n Bytes)"""
     out, i = bytearray(), 0
     while i < len(row):
         j = i
@@ -92,6 +103,10 @@ def packbits(row):
 
 
 def make_moniker(image, palette, width, height, vmtype, color):
+    """Moniker bauen: farbig = je Zeile Maske (1 Bit) + 4-Bit-Farben,
+    schwarzweiß = 1 Bit je Punkt (dunkle Farben schwarz). Davor der
+    Monikerkopf (Typ, Größe) und der Bitmapkopf (Breite, Höhe, Kompression,
+    Format 11h = 4 Bit mit Maske bzw. 00h = 1 Bit)."""
     img = resize_fit(image, width, height)
     bitmap = bytearray()
     for row in img:

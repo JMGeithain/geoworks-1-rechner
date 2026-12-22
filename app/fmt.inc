@@ -1,6 +1,10 @@
 ; SPDX-License-Identifier: Apache-2.0
 ; Copyright 2026 Johannes Möller, Syhra
 ; fmt.inc - Zahl <-> Text in deutscher Schreibweise (1.234.567,89 / 1,5e-12)
+; (englische Ausgabe: DEC_CH/GRP_CH aus rechner.nasm, 1,234,567.89)
+;
+; ftoa   Zahl -> Anzeigetext (fest oder wissenschaftlich, ohne Endnullen)
+; atof   getippter Text -> Zahl
 
 %define DGBUF 0x380            ; 32 Bytes Ziffern
 %define F_D   0x3A0            ; gewünschte Stellenzahl
@@ -12,13 +16,19 @@
 %define F_EX  0x3AC            ; Exponent Einlesen
 %define F_T   0x3AE            ; Hilfswort
 
-; T(60) = positiver Wert, CX = Stellen -> DGBUF (ASCII), [F_E]
+; T(60) = positiver Wert, CX = Stellen D -> DGBUF (D Ziffern als ASCII),
+; [F_E] = Zehnerexponent der ersten Ziffer (Wert = 0,d1d2... * 10^(E+1)).
+; Vorgehen: E aus dem Zweierexponenten schätzen (* log10(2) = 19728/65536),
+; Wert mit 10^(D-1-E) zur ganzen Zahl mit D Stellen skalieren und runden.
+; Liegt sie nicht zwischen 10^(D-1) und 10^D, E korrigieren und nochmal.
+; Dann die ganze Zahl (64 Bit) durch fortgesetztes Teilen durch 10 von
+; hinten in Ziffern zerlegen.
 ftoa_digits:
  PUSHALL
  mov [F_D],cx
  mov ax,[T(60)+8]
  dec ax
- mov dx,19728
+ mov dx,19728                    ; log10(2) * 65536
  imul dx
  mov [F_E],dx
 .again:
@@ -88,7 +98,13 @@ ftoa_digits:
  POPALL
  ret
 
-; SI = Wert, CX = Stellen (2..16), DI = Ausgabe -> CX = Länge
+; SI = Wert, CX = Stellen (2..16), DI = Ausgabe -> CX = Länge.
+; Form wählen:
+;  - E zwischen 0 und D-1: feste Schreibweise mit Tausendertrennung
+;    (1.234.567,89),
+;  - kleine Zahlen: 0,000ddd, solange mindestens 3 Ziffern übrig bleiben,
+;  - sonst wissenschaftlich d,ddde±n (6,02e23).
+; Nullen am Ende der Nachkommastellen fallen weg (.strip).
 ftoa:
  PUSHALL
  push di
@@ -222,7 +238,8 @@ ftoa:
 .sd:
  ret
 
-; AX (vorzeichenlos) als Dezimalzahl nach ES:DI
+; AX (vorzeichenlos) als Dezimalzahl nach ES:DI (Ziffern über den Stapel
+; umgedreht); für den Exponenten der wissenschaftlichen Schreibweise
 put_uint:
  push ax
  push bx
@@ -249,6 +266,11 @@ put_uint:
  ret
 
 ; Text DS:SI, Länge CX -> FN BX. Erlaubt: - Ziffern , . e
+; Ziffern werden als ganze Zahl gesammelt (wert*10 + ziffer, höchstens 19
+; gültige Ziffern; weitere vor dem Komma zählen nur in F_SC), die Stellen
+; hinter dem Komma in F_FR. Zum Schluss mit 10^(Exponent - F_FR + F_SC)
+; skalieren. F_FL Bits: 1 Minus, 2 Komma gesehen, 4 'e' gesehen,
+; 8 Exponent negativ.
 atof:
  PUSHALL
  push bx

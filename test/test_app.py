@@ -1,3 +1,5 @@
+"""Tastenfolgen gegen erwartete Anzeigen: der echte Rechner-Code läuft im
+Emulator (app_emu), z. B. "2 + 3 * 4 =" muss 14 zeigen."""
 from app_emu import App
 K = {str(i): i for i in range(10)}
 K.update({',': 10, '+': 11, '-': 12, '*': 13, '/': 14, '=': 15, 'AC': 16, 'NEG': 17, '%': 18,

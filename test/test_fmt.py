@@ -1,3 +1,5 @@
+"""ftoa (Zahl -> Anzeigetext) gegen eine Python-Referenz: 800 Zufallszahlen
+in allen Größenordnungen und Stellenzahlen."""
 import random
 from emu import *
 from mpmath import mp, mpf

@@ -12,6 +12,7 @@ if [ ! -f "$SDK/sdk.pl" ]; then
     exit 2
 fi
 mkdir -p "$HERE/out"
+# Programmsymbol aus dem PCX (für beide Sprachen gleich)
 python3 "$HERE/tools/build_icon.py" "$HERE/icon/rechner.pcx" "$HERE/out/icon"
 
 # ---- deutsch: Rechner -------------------------------------------------

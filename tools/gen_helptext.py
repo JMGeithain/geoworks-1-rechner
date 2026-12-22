@@ -17,6 +17,8 @@ Format as found in AMATEUR.GEO:
 Input lines (help_de.txt): "H " heading, "T " text, "B " bullet, "C "
 continuation of a bullet, "S " highlighted line, empty = paragraph end.
 The text object wraps the lines itself."""
+# Aufruf (aus build.sh): gen_helptext.py 8a 8e out
+#   8a / 8e = Chunk-Nummern der Zeichen- und Absatzattribute im Hilfefenster
 import os, struct, sys
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.join(here, '..')
@@ -33,6 +35,7 @@ elems = [  # (offset, size, colour)
 P_TITLE, P_HEAD, P_TEXT, P_SHORT, P_BULLET = 0x13, 0x0d, 0x0f, 0x11, 0x12
 
 LANG = os.environ.get('RECHNER_LANG', 'de')
+# Absätze sammeln: (Absatzart, Zeichenart, Text)
 paras = [(P_TITLE, E_TITLE, 'Calculator – Help' if LANG == 'en' else 'Rechner – Hilfe')]
 cur = None
 def flush():
@@ -58,6 +61,8 @@ for line in open(os.path.join(here, 'help_%s.txt' % LANG), encoding='utf-8'):
             flush(); cur = (P_TEXT, E_BODY, t)
 flush()
 
+# Text mit CR zwischen den Absätzen und die Läufe (ab welcher Stelle welche
+# Zeichen- bzw. Absatzart gilt) aufbauen
 text = b''
 crun, prun = [], []
 refc = {}

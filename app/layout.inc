@@ -72,6 +72,7 @@ pill_r19: db 23
  db 35,1,9
  db 36,1,7
  db 37,1,4
+; lay_std: Anzahl, dann je Taste x,y (Wort), Breite, Höhe, Code, Stil
 lay_std: db 19
  dw 232,58
  db 38,38,16,1
@@ -111,6 +112,7 @@ lay_std: db 19
  db 38,38,10,0
  dw 370,234
  db 38,38,15,2
+; lay_sci: Anzahl, dann je Taste x,y (Wort), Breite, Höhe, Code, Stil
 lay_sci: db 49
  dw 12,106
  db 36,30,19,3
@@ -210,6 +212,7 @@ lay_sci: db 49
  db 36,30,10,0
  dw 372,242
  db 36,30,15,2
+; lay_conv: Anzahl, dann je Taste x,y (Wort), Breite, Höhe, Code, Stil
 lay_conv: db 26
  dw 232,58
  db 38,38,16,1
