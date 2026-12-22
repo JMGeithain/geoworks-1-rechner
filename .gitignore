@@ -3,3 +3,4 @@ test/*.bin
 test/*.map
 test/*.lst
 test/__pycache__/
+__pycache__/
